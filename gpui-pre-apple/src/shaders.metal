@@ -451,11 +451,11 @@ struct OpaqueQuadFragmentInput {
 vertex OpaqueQuadFragmentInput opaque_quad_vertex(
     uint vertex_id [[vertex_id]], uint instance_id [[instance_id]],
     constant Quad *quads [[buffer(QuadInputIndex_Quads)]],
-    constant uint *quad_count [[buffer(QuadInputIndex_QuadCount)]],
     constant Size_DevicePixels *viewport_size
     [[buffer(GlobalInputIndex_ViewportSize)]],
     constant float *depth_scale [[buffer(GlobalInputIndex_DepthScale)]]) {
-  uint quad_id = *quad_count - 1u - instance_id;
+  // 直通只会在本层的 instance 区间里调用，quad_id 就是绝对下标。
+  uint quad_id = instance_id;
   Quad quad = quads[quad_id];
   if (!is_opaque_rectangle(quad)) {
     return OpaqueQuadFragmentInput{CULLED_POSITION, float4(0.)};

@@ -970,7 +970,9 @@ struct OpaqueQuadVarying {
 
 @vertex
 fn vs_opaque_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) instance_id: u32) -> OpaqueQuadVarying {
-    let quad_id = globals.quad_count - 1u - instance_id;
+    // 直通只会在本层的 instance 区间里调用，quad_id 就是绝对下标；写深度时
+    // 按绘制顺序升序即可，靠 Greater 让后画的更高 order 盖住前面的。
+    let quad_id = instance_id;
     let quad = load_quad(quad_id);
 
     var out = OpaqueQuadVarying();

@@ -1651,18 +1651,27 @@ impl WgpuRendererCore {
         );
 
         // 上游 0.3.14 的直通：不透明 quad 一趟写完颜色与深度，其余 primitive
-        // 靠深度测试落位。捕获 pass 同样受益：页面内容里的图片就是 quad。
+        // 靠深度测试落位。直通只能画本层：捕获层的纸底混进主 pass 会盖住正文，
+        // 捕获 pass 也不该把别层的纸底烘进自己那张纹理。深度按 scene.quads 的
+        // 全局下标算，所以 cursor 从本层起点开始，后面的字形 sprite 才和直通
+        // 写进深度缓冲的值对齐。
+        let quad_start = scene
+            .quads
+            .partition_point(|quad| quad.order < layer_range.start);
+        let quad_end = scene
+            .quads
+            .partition_point(|quad| quad.order < layer_range.end);
         self.draw_instances(
             &instance_bindings.quads,
             &self.resources().pipelines.opaque_quads,
-            instance_range(0..scene.quads.len()),
+            instance_range(quad_start..quad_end),
             &mut pass,
         );
 
         let viewport_width = size.width.0 as f32;
         let viewport_height = size.height.0 as f32;
         let depth_scale = quad_depth_scale(scene.quads.len());
-        let mut quad_cursor: u32 = 0;
+        let mut quad_cursor: u32 = quad_start as u32;
         let mut path_tile_cursor = 0;
         for batch in scene.batches_in(layer_range) {
             // Quad shaders assign each quad its own depth.

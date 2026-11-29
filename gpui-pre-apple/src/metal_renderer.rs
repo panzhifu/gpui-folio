@@ -930,10 +930,19 @@ impl MetalRenderer {
             );
         }
 
-        self.draw_opaque_quads(scene.quads.len(), instance_bindings, &command_encoder);
+        // 直通只能画本层：捕获层的纸底混进主 pass 会盖住正文，捕获 pass 也不该
+        // 把别层的纸底烘进自己那张纹理。深度按 scene.quads 的全局下标算，所以
+        // cursor 从本层起点开始，后面的字形 sprite 才和直通写进深度缓冲的值对齐。
+        let quad_start = scene
+            .quads
+            .partition_point(|quad| quad.order < layer_range.start);
+        let quad_end = scene
+            .quads
+            .partition_point(|quad| quad.order < layer_range.end);
+        self.draw_opaque_quads(quad_start..quad_end, instance_bindings, &command_encoder);
         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
 
-        let mut quad_cursor: u32 = 0;
+        let mut quad_cursor: u32 = quad_start as u32;
         let mut path_tile_cursor = 0;
         for batch in scene.batches_in(layer_range) {
             // Quad shaders assign each quad its own depth.
@@ -1076,18 +1085,17 @@ impl MetalRenderer {
 
     fn draw_opaque_quads(
         &self,
-        quad_count: usize,
+        quads: Range<usize>,
         instance_bindings: &InstanceBindings,
         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     ) {
-        if quad_count == 0 {
+        if quads.is_empty() {
             return;
         }
-        let quad_count_value = quad_count as u32;
 
         command_encoder.setRenderPipelineState(&self.opaque_quads_pipeline_state);
         command_encoder.setDepthStencilState(Some(&self.depth_write_state));
-        // SAFETY: The scene's quads and the copied count match the shader layouts and slots.
+        // SAFETY: The scene's quad range matches the shader layout and slot.
         // Metal retains the buffer, and writer.finish publishes its writes.
         unsafe {
             command_encoder.setVertexBuffer_offset_atIndex(
@@ -1095,17 +1103,12 @@ impl MetalRenderer {
                 instance_bindings.quads.offset,
                 QuadInputIndex::Quads as usize,
             );
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&quad_count_value).cast(),
-                mem::size_of_val(&quad_count_value),
-                QuadInputIndex::QuadCount as usize,
-            );
             command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
                 MTLPrimitiveType::TriangleStrip,
                 0,
                 4,
-                quad_count,
-                0,
+                quads.len(),
+                quads.start,
             );
         }
     }
