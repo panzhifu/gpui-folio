@@ -5555,6 +5555,51 @@ impl Window {
         Ok(())
     }
 
+    /// Paint one shaped glyph with a translucent outline behind the fill.
+    ///
+    /// `stroke_width` is in CSS pixels; `0` (or a transparent stroke color) only
+    /// paints the normal fill. The outline reuses the rasterized glyph at small
+    /// offsets instead of adding a new atlas/SVG path: EPUB/WebKit strokes are
+    /// typically 1px, and this keeps the existing atlas, shaping and metrics.
+    pub fn paint_glyph_with_stroke(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        mode: TextRenderingMode,
+        stroke_color: Hsla,
+        stroke_width: Pixels,
+    ) -> Result<()> {
+        if stroke_width <= px(0.) || stroke_color.a <= 0.0 {
+            return self.paint_glyph_with_mode(origin, font_id, glyph_id, font_size, color, mode);
+        }
+        let radius = stroke_width.0.max(0.0);
+        // A CSS stroke is centred on the glyph outline; drawing the same mask at
+        // these offsets puts half of it outside the fill on each side.
+        for (dx, dy) in [
+            (-radius, 0.0),
+            (radius, 0.0),
+            (0.0, -radius),
+            (0.0, radius),
+            (-radius, -radius),
+            (radius, -radius),
+            (-radius, radius),
+            (radius, radius),
+        ] {
+            self.paint_glyph_with_mode(
+                point(origin.x + px(dx), origin.y + px(dy)),
+                font_id,
+                glyph_id,
+                font_size,
+                stroke_color,
+                mode,
+            )?;
+        }
+        self.paint_glyph_with_mode(origin, font_id, glyph_id, font_size, color, mode)
+    }
+
     fn should_use_subpixel_rendering(
         &self,
         font_id: FontId,
