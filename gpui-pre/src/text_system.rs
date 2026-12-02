@@ -13,8 +13,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bounds, DevicePixels, Hsla, Pixels, PlatformTextSystem, Point, Result, SharedString, Size,
-    StrikethroughStyle, TextRenderingMode, UnderlineStyle, px,
+    Bounds, DevicePixels, GlyphOutline, Hsla, Pixels, PlatformTextSystem, Point, Result,
+    SharedString, Size, StrikethroughStyle, TextRenderingMode, UnderlineStyle, px,
 };
 use anyhow::Context as _;
 use collections::{FxHashMap, FxHashSet};
@@ -607,6 +607,11 @@ impl TextSystem {
             wrapper: Some(wrapper),
             text_system: self.clone(),
         }
+    }
+
+    /// 字形轮廓（font units）；后端不支持时返回 unsupported，调用方回退近似描边。
+    pub(crate) fn glyph_outline(&self, font_id: FontId, glyph_id: GlyphId) -> GlyphOutline {
+        self.platform_text_system.glyph_outline(font_id, glyph_id)
     }
 
     /// Get the rasterized size and location of a specific, rendered glyph.

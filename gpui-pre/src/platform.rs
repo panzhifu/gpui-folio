@@ -1627,6 +1627,33 @@ pub trait PlatformDispatcher: Send + Sync {
     }
 }
 
+/// 一条字形轮廓段，坐标是字体 units（`units_per_em` 为分母）。
+/// 由 `PlatformTextSystem::glyph_outline` 从各端字体栈抽出，绘制期按字号缩放。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GlyphOutlineSegment {
+    Move { x: f32, y: f32 },
+    Line { x: f32, y: f32 },
+    Quad { cx: f32, cy: f32, x: f32, y: f32 },
+    Cubic { c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32 },
+    Close,
+}
+
+/// 一个字形的轮廓。`units_per_em` 为 0 表示取不到轮廓（位图字形/后端不支持）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct GlyphOutline {
+    pub units_per_em: u16,
+    pub segments: Vec<GlyphOutlineSegment>,
+}
+
+impl GlyphOutline {
+    pub fn unsupported() -> Self {
+        Self { units_per_em: 0, segments: Vec::new() }
+    }
+    pub fn is_supported(&self) -> bool {
+        self.units_per_em > 0 && !self.segments.is_empty()
+    }
+}
+
 #[expect(missing_docs)]
 pub trait PlatformTextSystem: Send + Sync {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()>;
@@ -1693,6 +1720,11 @@ pub trait PlatformTextSystem: Send + Sync {
     fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>>;
     /// Get the glyph ID for a character.
     fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId>;
+    /// 字形轮廓（font units）。默认不支持：位图字体或没有 outline 通道的后端
+    /// 返回 `unsupported()`，调用方回退到旧的图集偏移近似描边。
+    fn glyph_outline(&self, _font_id: FontId, _glyph_id: GlyphId) -> GlyphOutline {
+        GlyphOutline::unsupported()
+    }
     /// Get raster bounds for a glyph.
     fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>>;
     /// Rasterize a glyph.

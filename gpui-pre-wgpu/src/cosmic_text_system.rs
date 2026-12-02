@@ -6,9 +6,10 @@ use cosmic_text::{
 };
 use gpui::{
     Bounds, DevicePixels, FallbackFontClass, Font, FontFallbacks, FontFeatures, FontId,
-    FontMetrics, FontRun, GlyphId, IsZero as _, LineLayout, MissingGlyph, MissingGlyphSink, Pixels,
-    PlatformTextSystem, RenderGlyphParams, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ShapedGlyph,
-    ShapedRun, SharedString, Size, TextRenderingMode, point, size,
+    FontMetrics, FontRun, GlyphId, GlyphOutline, IsZero as _, LineLayout, MissingGlyph,
+    MissingGlyphSink, Pixels, PlatformTextSystem, RenderGlyphParams, SUBPIXEL_VARIANTS_X,
+    SUBPIXEL_VARIANTS_Y, ShapedGlyph, ShapedRun, SharedString, Size, TextRenderingMode,
+    glyph_outline_from_bytes, point, size,
 };
 
 use itertools::Itertools;
@@ -287,6 +288,10 @@ impl PlatformTextSystem for CosmicTextSystem {
         self.0.write().raster_bounds(params)
     }
 
+    fn glyph_outline(&self, font_id: FontId, glyph_id: GlyphId) -> GlyphOutline {
+        self.0.read().glyph_outline(font_id, glyph_id)
+    }
+
     fn rasterize_glyph(
         &self,
         params: &RenderGlyphParams,
@@ -321,6 +326,28 @@ fn face_source_path(source: &cosmic_text::fontdb::Source) -> Option<&std::path::
 impl CosmicTextSystemState {
     fn loaded_font(&self, font_id: FontId) -> &LoadedFont {
         &self.loaded_fonts[font_id.0]
+    }
+
+    /// 从 fontdb 的 face source 取字节与 face index，交给公共 ttf-parser helper。
+    fn glyph_outline(&self, font_id: FontId, glyph_id: GlyphId) -> GlyphOutline {
+        let loaded = self.loaded_font(font_id);
+        let Some((source, index)) = self.font_system.db().face_source(loaded.font.id()) else {
+            return GlyphOutline::unsupported();
+        };
+        match source {
+            cosmic_text::fontdb::Source::Binary(bytes) => {
+                glyph_outline_from_bytes(bytes.as_ref().as_ref(), index, glyph_id.0)
+            }
+            cosmic_text::fontdb::Source::File(path)
+            | cosmic_text::fontdb::Source::SharedFile(path, _) => {
+                let bytes = match std::fs::read(path) {
+                    std::result::Result::Ok(b) => b,
+                    Err(_) => return GlyphOutline::unsupported(),
+                };
+                glyph_outline_from_bytes(&bytes, index, glyph_id.0)
+            }
+            _ => GlyphOutline::unsupported(),
+        }
     }
 
     fn font_match_properties(

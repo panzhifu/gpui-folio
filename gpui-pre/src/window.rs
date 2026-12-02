@@ -5602,12 +5602,13 @@ impl Window {
         Ok(())
     }
 
-    /// Paint one shaped glyph with a translucent outline behind the fill.
+    /// Paint one shaped glyph with an outline behind the fill.
     ///
-    /// `stroke_width` is in CSS pixels; `0` (or a transparent stroke color) only
-    /// paints the normal fill. The outline reuses the rasterized glyph at small
-    /// offsets instead of adding a new atlas/SVG path: EPUB/WebKit strokes are
-    /// typically 1px, and this keeps the existing atlas, shaping and metrics.
+    /// `stroke_width` is in CSS pixels. When the platform exposes a glyph outline
+    /// (wgpu/cosmic-text), the outline is stroked with `PathBuilder::stroke` and
+    /// then filled, giving true joins and half-outside CSS geometry. Backends
+    /// without an outline channel fall back to offset copies of the rasterized
+    /// glyph (the previous approximation), so appearance degrades gracefully.
     pub fn paint_glyph_with_stroke(
         &mut self,
         origin: Point<Pixels>,
@@ -5621,6 +5622,22 @@ impl Window {
     ) -> Result<()> {
         if stroke_width <= px(0.) || stroke_color.a <= 0.0 {
             return self.paint_glyph_with_mode(origin, font_id, glyph_id, font_size, color, mode);
+        }
+        // 有 outline 通道的后端走真描边（PathBuilder::stroke 把描边转成填充轮廓，
+        // 先描边后填字身）；位图字形 / 后端不支持时回退到下面的图集偏移近似。
+        let outline = self.text_system().glyph_outline(font_id, glyph_id);
+        if outline.is_supported()
+            && crate::glyph_stroke::paint_outline_stroke(
+                self,
+                &outline,
+                origin,
+                font_size,
+                stroke_width,
+                stroke_color,
+                color,
+            )
+        {
+            return Ok(());
         }
         let radius = stroke_width.0.max(0.0);
         // A CSS stroke is centred on the glyph outline; drawing the same mask at

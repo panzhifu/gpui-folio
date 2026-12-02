@@ -287,6 +287,10 @@ path = "examples/window_shadow.rs"
 name = "action_macros"
 path = "tests/action_macros.rs"
 
+[[test]]
+name = "glyph_outline"
+path = "tests/glyph_outline.rs"
+
 [dependencies.accesskit]
 version = "0.24.0"
 features = ["enumn"]
