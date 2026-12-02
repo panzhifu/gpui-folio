@@ -781,9 +781,9 @@ pub struct Background {
     pub(crate) color_space: ColorSpace,
     pub(crate) solid: Hsla,
     pub(crate) gradient_angle_or_pattern_height: f32,
-    pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    pub(crate) colors: [LinearColorStop; 4],
+    pub(crate) color_count: u32,
+    pad: [u32; 2],
 }
 
 impl std::fmt::Debug for Background {
@@ -792,8 +792,9 @@ impl std::fmt::Debug for Background {
             BackgroundTag::Solid => write!(f, "Solid({:?})", self.solid),
             BackgroundTag::LinearGradient => write!(
                 f,
-                "LinearGradient({}, {:?}, {:?})",
-                self.gradient_angle_or_pattern_height, self.colors[0], self.colors[1]
+                "LinearGradient({}, {:?})",
+                self.gradient_angle_or_pattern_height,
+                &self.colors[..self.color_count as usize]
             ),
             BackgroundTag::PatternSlash => write!(
                 f,
@@ -817,8 +818,9 @@ impl Default for Background {
             solid: Hsla::default(),
             color_space: ColorSpace::default(),
             gradient_angle_or_pattern_height: 0.0,
-            colors: [LinearColorStop::default(), LinearColorStop::default()],
-            pad: 0,
+            colors: [LinearColorStop::default(); 4],
+            color_count: 0,
+            pad: [0; 2],
         }
     }
 }
@@ -867,10 +869,24 @@ pub fn linear_gradient(
     from: impl Into<LinearColorStop>,
     to: impl Into<LinearColorStop>,
 ) -> Background {
+    linear_gradient_stops(angle, [from.into(), to.into()])
+}
+
+/// Creates a LinearGradient background with 1..=4 color stops.
+///
+/// Extra slots beyond `stops.len()` are filled with defaults and ignored by the shaders
+/// (`color_count` is authoritative).
+pub fn linear_gradient_stops<const N: usize>(angle: f32, stops: [LinearColorStop; N]) -> Background {
+    assert!((1..=4).contains(&N), "linear gradient supports 1..=4 color stops");
+    let mut colors = [LinearColorStop::default(); 4];
+    for (slot, stop) in colors.iter_mut().zip(stops) {
+        *slot = stop;
+    }
     Background {
         tag: BackgroundTag::LinearGradient,
         gradient_angle_or_pattern_height: angle,
-        colors: [from.into(), to.into()],
+        color_count: N as u32,
+        colors,
         ..Default::default()
     }
 }
@@ -929,10 +945,9 @@ impl Background {
     pub fn opacity(&self, factor: f32) -> Self {
         let mut background = *self;
         background.solid = background.solid.opacity(factor);
-        background.colors = [
-            self.colors[0].opacity(factor),
-            self.colors[1].opacity(factor),
-        ];
+        for stop in &mut background.colors {
+            *stop = stop.opacity(factor);
+        }
         background
     }
 
@@ -940,7 +955,9 @@ impl Background {
     pub fn is_transparent(&self) -> bool {
         match self.tag {
             BackgroundTag::Solid => self.solid.is_transparent(),
-            BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
+            BackgroundTag::LinearGradient => self.colors[..self.color_count as usize]
+                .iter()
+                .all(|c| c.color.is_transparent()),
             BackgroundTag::PatternSlash => self.solid.is_transparent(),
             BackgroundTag::Checkerboard => self.solid.is_transparent(),
         }

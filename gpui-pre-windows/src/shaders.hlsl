@@ -58,19 +58,21 @@ struct Background {
     // 0u is Solid
     // 1u is LinearGradient
     // 2u is PatternSlash
+    // 3u is Checkerboard
     uint tag;
     // 0u is sRGB color
     // 1u is Oklab color
     uint color_space;
     Hsla solid;
     float gradient_angle_or_pattern_height;
-    LinearColorStop colors[2];
-    uint pad;
+    LinearColorStop colors[4];
+    uint color_count;
+    uint pad[2];
 };
 
 struct PreparedBackground {
-    nointerpolation float4 color0: COLOR1;
-    nointerpolation float4 color1: COLOR2;
+    nointerpolation float4 colors[4]: COLOR0;
+    nointerpolation uint color_count: COLOR4;
     nointerpolation uint tag: TEXCOORD2;
 };
 
@@ -315,19 +317,20 @@ float quad_sdf(float2 pt, Bounds bounds, Corners corner_radii) {
 PreparedBackground prepare_background(Background background) {
     PreparedBackground output;
     output.tag = background.tag;
-    output.color1 = float4(0.0, 0.0, 0.0, 0.0);
+    output.color_count = background.tag == 1 ? min(background.color_count, 4u) : 1u;
 
-    if (background.tag == 1) {
-        output.color0 = hsla_to_rgba(background.colors[0].color);
-        output.color1 = hsla_to_rgba(background.colors[1].color);
-        // Interpolating in Oklab means converting the endpoints once rather
-        // than at every stop evaluation.
-        if (background.color_space == 1) {
-            output.color0 = srgb_to_oklab(output.color0);
-            output.color1 = srgb_to_oklab(output.color1);
+    uint count = output.color_count;
+    for (uint i = 0u; i < count; ++i) {
+        float4 converted = hsla_to_rgba(background.colors[i].color);
+        // Interpolating in Oklab means converting every stop once rather
+        // than at each stop evaluation.
+        if (background.tag == 1 && background.color_space == 1) {
+            converted = srgb_to_oklab(converted);
         }
-    } else {
-        output.color0 = hsla_to_rgba(background.solid);
+        output.colors[i] = converted;
+    }
+    if (background.tag != 1) {
+        output.colors[0] = hsla_to_rgba(background.solid);
     }
 
     return output;
@@ -346,7 +349,7 @@ float dither_offset(float2 position) {
 
 float4 background_color(PreparedBackground prepared, Background background, Bounds bounds,
                         float2 position) {
-    float4 color = prepared.color0;
+    float4 color = prepared.colors[0];
     if (prepared.tag == 0u) {
         return color;
     }
@@ -369,10 +372,13 @@ float4 background_color(PreparedBackground prepared, Background background, Boun
                 ? bounds.size.x
                 : bounds.size.y;
             float direction_length = length(direction);
-            float span = background.colors[1].percentage - background.colors[0].percentage;
+            uint count = min(background.color_count, 4u);
+            float first_pct = background.colors[0].percentage;
+            float last_pct = background.colors[count - 1u].percentage;
+            float span = last_pct - first_pct;
             // The half-extent term is exactly half of `extent`, so the
             // position-independent part reduces to this.
-            float offset = 0.5 - background.colors[0].percentage;
+            float offset = 0.5 - first_pct;
 
             // t = dot(position - center, gradient.xy) + gradient.z
             float3 gradient = float3(0.0, 0.0, 0.0);
@@ -386,7 +392,22 @@ float4 background_color(PreparedBackground prepared, Background background, Boun
             }
             float2 center = bounds.origin + bounds.size * 0.5;
             float t = saturate(dot(position - center, gradient.xy) + gradient.z);
-            color = lerp(prepared.color0, prepared.color1, t);
+            if (count <= 1u || span == 0.0) {
+                color = prepared.colors[0];
+            } else {
+                float pct = first_pct + t * span;
+                color = prepared.colors[count - 1u];
+                for (uint i = 0u; i + 1u < count; ++i) {
+                    float p0 = background.colors[i].percentage;
+                    float p1 = background.colors[i + 1u].percentage;
+                    if (pct >= p0 && pct <= p1) {
+                        float seg = p1 - p0;
+                        float local = seg != 0.0 ? (pct - p0) / seg : 0.0;
+                        color = lerp(prepared.colors[i], prepared.colors[i + 1u], local);
+                        break;
+                    }
+                }
+            }
             if (background.color_space == 1) {
                 color = oklab_to_srgb(color);
             }
@@ -516,7 +537,7 @@ bool is_shaped(Quad quad) {
 struct QuadFragmentInput {
     nointerpolation uint quad_id: TEXCOORD0;
     float4 position: SV_Position;
-    nointerpolation float4 border_color: COLOR0;
+    nointerpolation float4 border_color: COLOR5;
     PreparedBackground background;
 };
 
@@ -558,7 +579,7 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
 
 float4 quad_fragment(QuadFragmentInput input): SV_Target {
     if ((input.quad_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
-        return input.background.color0;
+        return input.background.colors[0];
     }
 
     Quad quad = quads[input.quad_id];
@@ -1143,7 +1164,7 @@ float4 path_tile_fragment(PathTileFragmentInput input): SV_Target {
     float2 center = floor(input.position.xy) + 0.5;
     if (input.background.tag == 0u
         && (any(center < input.curve_box.xy) || any(center > input.curve_box.zw))) {
-        return input.background.color0;
+        return input.background.colors[0];
     }
     PathTile tile = path_tiles[input.tile_id];
     PathPaint paint = path_paints[tile.paint];

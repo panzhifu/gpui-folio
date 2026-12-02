@@ -43,8 +43,8 @@ float4 over(float4 below, float4 above);
 float radians(float degrees);
 
 struct PreparedBackground {
-  float4 color0 [[flat]];
-  float4 color1 [[flat]];
+  float4 colors[4] [[flat]];
+  uint color_count [[flat]];
   uint tag [[flat]];
 };
 
@@ -110,7 +110,7 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
                               constant Quad *quads
                               [[buffer(QuadInputIndex_Quads)]]) {
   if ((input.quad_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
-    return input.background.color0;
+    return input.background.colors[0];
   }
 
   Quad quad = quads[input.quad_id];
@@ -879,7 +879,7 @@ fragment float4 path_tile_fragment(
   float2 center = floor(input.position.xy) + 0.5;
   if (input.background.tag == 0u &&
       (any(center < input.curve_box.xy) || any(center > input.curve_box.zw))) {
-    return input.background.color0;
+    return input.background.colors[0];
   }
   PathTile tile = tiles[input.tile_id];
   PathPaint paint = paints[tile.paint];
@@ -1228,19 +1228,20 @@ float4 over(float4 below, float4 above) {
 PreparedBackground prepare_background(Background background) {
   PreparedBackground prepared;
   prepared.tag = background.tag;
-  prepared.color1 = float4(0.0);
+  prepared.color_count = background.tag == 1u ? min(background.color_count, 4u) : 1u;
 
-  if (background.tag == 1u) {
-    prepared.color0 = hsla_to_rgba(background.colors[0].color);
-    prepared.color1 = hsla_to_rgba(background.colors[1].color);
-    // Interpolating in Oklab means converting the endpoints once rather
-    // than at every stop evaluation.
-    if (background.color_space == 1u) {
-      prepared.color0 = srgb_to_oklab(prepared.color0);
-      prepared.color1 = srgb_to_oklab(prepared.color1);
+  uint count = prepared.color_count;
+  for (uint i = 0u; i < count; ++i) {
+    float4 converted = hsla_to_rgba(background.colors[i].color);
+    // Interpolating in Oklab means converting every stop once rather
+    // than at each stop evaluation.
+    if (background.tag == 1u && background.color_space == 1u) {
+      converted = srgb_to_oklab(converted);
     }
-  } else {
-    prepared.color0 = hsla_to_rgba(background.solid);
+    prepared.colors[i] = converted;
+  }
+  if (background.tag != 1u) {
+    prepared.colors[0] = hsla_to_rgba(background.solid);
   }
 
   return prepared;
@@ -1257,7 +1258,7 @@ float dither_offset(float2 position) {
 
 float4 background_color(PreparedBackground prepared, Background background,
                         Bounds_ScaledPixels bounds, float2 position) {
-  float4 color = prepared.color0;
+  float4 color = prepared.colors[0];
   if (prepared.tag == 0u) {
     return color;
   }
@@ -1281,10 +1282,13 @@ float4 background_color(PreparedBackground prepared, Background background,
 
       float extent = abs(direction.x) > abs(direction.y) ? size.x : size.y;
       float direction_length = length(direction);
-      float span = background.colors[1].percentage - background.colors[0].percentage;
+      uint count = min(background.color_count, 4u);
+      float first_pct = background.colors[0].percentage;
+      float last_pct = background.colors[count - 1u].percentage;
+      float span = last_pct - first_pct;
       // The half-extent term is exactly half of `extent`, so the
       // position-independent part reduces to this.
-      float offset = 0.5 - background.colors[0].percentage;
+      float offset = 0.5 - first_pct;
 
       // t = dot(position - center, gradient.xy) + gradient.z
       float3 gradient = float3(0.0);
@@ -1298,7 +1302,22 @@ float4 background_color(PreparedBackground prepared, Background background,
       }
       float2 center = origin + size * 0.5;
       float t = saturate(dot(position - center, gradient.xy) + gradient.z);
-      color = mix(prepared.color0, prepared.color1, t);
+      if (count <= 1u || span == 0.0) {
+        color = prepared.colors[0];
+      } else {
+        float pct = first_pct + t * span;
+        color = prepared.colors[count - 1u];
+        for (uint i = 0u; i + 1u < count; ++i) {
+          float p0 = background.colors[i].percentage;
+          float p1 = background.colors[i + 1u].percentage;
+          if (pct >= p0 && pct <= p1) {
+            float seg = p1 - p0;
+            float local = seg != 0.0 ? (pct - p0) / seg : 0.0;
+            color = mix(prepared.colors[i], prepared.colors[i + 1u], local);
+            break;
+          }
+        }
+      }
       if (background.color_space == 1u) {
         color = oklab_to_srgb(color);
       }

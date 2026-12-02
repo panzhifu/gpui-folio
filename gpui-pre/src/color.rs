@@ -781,9 +781,12 @@ pub struct Background {
     pub(crate) color_space: ColorSpace,
     pub(crate) solid: Hsla,
     pub(crate) gradient_angle_or_pattern_height: f32,
-    pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    /// 渐变的色标（最多 4 个）。`colors[0]` / `[1]` 的偏移与旧 2 槽版本一致。
+    pub(crate) colors: [LinearColorStop; 4],
+    /// 实际使用的色标数（1..=4）；非渐变背景为 0。
+    pub(crate) color_count: u32,
+    /// repr(C) 对齐补齐：让 Background=120B，WebGL 纹理路径每实例保持整数 texel。
+    pad: [u32; 2],
 }
 
 impl std::fmt::Debug for Background {
@@ -792,8 +795,9 @@ impl std::fmt::Debug for Background {
             BackgroundTag::Solid => write!(f, "Solid({:?})", self.solid),
             BackgroundTag::LinearGradient => write!(
                 f,
-                "LinearGradient({}, {:?}, {:?})",
-                self.gradient_angle_or_pattern_height, self.colors[0], self.colors[1]
+                "LinearGradient({}, {:?})",
+                self.gradient_angle_or_pattern_height,
+                &self.colors[..self.color_count as usize]
             ),
             BackgroundTag::PatternSlash => write!(
                 f,
@@ -817,8 +821,9 @@ impl Default for Background {
             solid: Hsla::default(),
             color_space: ColorSpace::default(),
             gradient_angle_or_pattern_height: 0.0,
-            colors: [LinearColorStop::default(), LinearColorStop::default()],
-            pad: 0,
+            colors: [LinearColorStop::default(); 4],
+            color_count: 0,
+            pad: [0; 2],
         }
     }
 }
@@ -867,10 +872,24 @@ pub fn linear_gradient(
     from: impl Into<LinearColorStop>,
     to: impl Into<LinearColorStop>,
 ) -> Background {
+    linear_gradient_stops(angle, [from.into(), to.into()])
+}
+
+/// Creates a LinearGradient background with 1..=4 color stops.
+///
+/// Extra slots beyond `stops.len()` are filled with defaults and ignored by the shaders
+/// (`color_count` is authoritative).
+pub fn linear_gradient_stops<const N: usize>(angle: f32, stops: [LinearColorStop; N]) -> Background {
+    assert!((1..=4).contains(&N), "linear gradient supports 1..=4 color stops");
+    let mut colors = [LinearColorStop::default(); 4];
+    for (slot, stop) in colors.iter_mut().zip(stops) {
+        *slot = stop;
+    }
     Background {
         tag: BackgroundTag::LinearGradient,
         gradient_angle_or_pattern_height: angle,
-        colors: [from.into(), to.into()],
+        color_count: N as u32,
+        colors,
         ..Default::default()
     }
 }
@@ -929,10 +948,9 @@ impl Background {
     pub fn opacity(&self, factor: f32) -> Self {
         let mut background = *self;
         background.solid = background.solid.opacity(factor);
-        background.colors = [
-            self.colors[0].opacity(factor),
-            self.colors[1].opacity(factor),
-        ];
+        for stop in &mut background.colors {
+            *stop = stop.opacity(factor);
+        }
         background
     }
 
@@ -940,7 +958,9 @@ impl Background {
     pub fn is_transparent(&self) -> bool {
         match self.tag {
             BackgroundTag::Solid => self.solid.is_transparent(),
-            BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
+            BackgroundTag::LinearGradient => self.colors[..self.color_count as usize]
+                .iter()
+                .all(|c| c.color.is_transparent()),
             BackgroundTag::PatternSlash => self.solid.is_transparent(),
             BackgroundTag::Checkerboard => self.solid.is_transparent(),
         }
@@ -1036,11 +1056,38 @@ mod tests {
         assert_eq!(background.tag, BackgroundTag::LinearGradient);
         assert_eq!(background.colors[0], from);
         assert_eq!(background.colors[1], to);
+        assert_eq!(background.color_count, 2);
 
         assert_eq!(background.opacity(0.5).colors[0], from.opacity(0.5));
         assert_eq!(background.opacity(0.5).colors[1], to.opacity(0.5));
         assert!(!background.is_transparent());
         assert!(background.opacity(0.0).is_transparent());
+    }
+
+    #[test]
+    fn test_background_linear_gradient_four_stops() {
+        let stops = [
+            linear_color_stop(rgba(0xff0000ff), 0.0),
+            linear_color_stop(rgba(0x00ff00ff), 0.33),
+            linear_color_stop(rgba(0x0000ffff), 0.66),
+            linear_color_stop(rgba(0xffff00ff), 1.0),
+        ];
+        let background = linear_gradient_stops(90.0, stops);
+        assert_eq!(background.tag, BackgroundTag::LinearGradient);
+        assert_eq!(background.color_count, 4);
+        assert_eq!(&background.colors[..4], &stops);
+        let faded = background.opacity(0.5);
+        for (i, stop) in stops.iter().enumerate() {
+            assert_eq!(faded.colors[i], stop.opacity(0.5));
+        }
+        assert!(!background.is_transparent());
+        assert!(background.opacity(0.0).is_transparent());
+    }
+
+    #[test]
+    fn test_background_abi_sizes() {
+        assert_eq!(std::mem::size_of::<LinearColorStop>(), 20);
+        assert_eq!(std::mem::size_of::<Background>(), 120);
     }
 
     #[test]
