@@ -12,7 +12,7 @@ use crate::{
     Background, BorderStyle, Bounds, BoxShadow, Capslock, Context, Corners, CursorHideMode,
     CursorStyle, Decorations, DevicePixels, DispatchActionListener, DispatchNodeId,
     DispatchTree, DisplayId, Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent,
-    FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, InputPreference,
+    FontId, Global, GlobalElementId, GlyphId, GpuSpecs, Hsla, InputHandler, InputPreference, Radians,
     IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent,
     LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton,
     MouseEvent, MouseMoveEvent, MouseUpEvent, PageCurlMesh, PageCurlMeshPrimitive, PaintedPath,
@@ -5483,6 +5483,38 @@ impl Window {
         color: Hsla,
         mode: TextRenderingMode,
     ) -> Result<()> {
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, None)
+    }
+
+    /// Paint one shaped glyph rotated by `angle` around its own bounds center.
+    ///
+    /// Used for CSS `text-orientation: upright/sideways` and upright text-combine:
+    /// the glyph is already shaped; this only rotates the rasterized sprite, so
+    /// advance, hit-testing and selection stay on the original glyph box (callers
+    /// must not use this for flowing text metrics).
+    pub fn paint_glyph_rotated(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        mode: TextRenderingMode,
+        angle: Radians,
+    ) -> Result<()> {
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, Some(angle))
+    }
+
+    fn paint_glyph_inner(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        mode: TextRenderingMode,
+        rotation: Option<Radians>,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let element_opacity = self.element_opacity();
@@ -5529,6 +5561,21 @@ impl Window {
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.snapped_content_mask();
+            // 绕字形 bounds 中心旋转：shader 变换的是绝对坐标，所以平移量取
+            // bounds 中心（不是原点）；不旋转时保持单位矩阵，零行为变化。
+            let transformation = match rotation {
+                Some(angle) => {
+                    let center = Point::new(
+                        bounds.origin.x + bounds.size.width * 0.5,
+                        bounds.origin.y + bounds.size.height * 0.5,
+                    );
+                    TransformationMatrix::unit()
+                        .translate(center)
+                        .rotate(angle)
+                        .translate(Point::new(-center.x, -center.y))
+                }
+                None => TransformationMatrix::unit(),
+            };
 
             if subpixel_rendering {
                 self.next_frame.scene.insert_primitive(SubpixelSprite {
@@ -5538,7 +5585,7 @@ impl Window {
                     content_mask,
                     color: color.opacity(element_opacity),
                     tile,
-                    transformation: TransformationMatrix::unit(),
+                    transformation,
                 });
             } else {
                 self.next_frame.scene.insert_primitive(MonochromeSprite {
@@ -5548,7 +5595,7 @@ impl Window {
                     content_mask,
                     color: color.opacity(element_opacity),
                     tile,
-                    transformation: TransformationMatrix::unit(),
+                    transformation,
                 });
             }
         }
