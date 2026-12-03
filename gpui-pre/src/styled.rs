@@ -738,6 +738,7 @@ pub trait Styled: Sized {
             weight,
             style,
             stretch,
+            width,
         } = font;
 
         let text_style = self.text_style();
@@ -746,6 +747,7 @@ pub trait Styled: Sized {
         text_style.font_weight = Some(weight);
         text_style.font_style = Some(style);
         text_style.font_stretch = Some(stretch);
+        text_style.font_width = width;
         text_style.font_fallbacks = fallbacks;
 
         self

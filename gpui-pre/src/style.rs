@@ -470,6 +470,9 @@ pub struct TextStyle {
     /// The static font stretch, e.g. condensed
     pub font_stretch: FontStretch,
 
+    /// Continuous `wdth` axis value (user space, 100 = normal) as f32 bits.
+    pub font_width: Option<u32>,
+
     /// The background color of the text
     pub background_color: Option<Hsla>,
 
@@ -505,6 +508,7 @@ impl Default for TextStyle {
             font_weight: FontWeight::default(),
             font_style: FontStyle::default(),
             font_stretch: FontStretch::default(),
+            font_width: None,
             background_color: None,
             underline: None,
             strikethrough: None,
@@ -559,6 +563,7 @@ impl TextStyle {
             weight: self.font_weight,
             style: self.font_style,
             stretch: self.font_stretch,
+            width: self.font_width,
         }
     }
 
@@ -578,6 +583,7 @@ impl TextStyle {
                 weight: self.font_weight,
                 style: self.font_style,
                 stretch: self.font_stretch,
+                width: self.font_width,
             },
             color: self.color,
             background_color: self.background_color,

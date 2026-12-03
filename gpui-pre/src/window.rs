@@ -5483,7 +5483,7 @@ impl Window {
         color: Hsla,
         mode: TextRenderingMode,
     ) -> Result<()> {
-        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, None)
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, None, None)
     }
 
     /// Paint one shaped glyph rotated by `angle` around its own bounds center.
@@ -5502,7 +5502,25 @@ impl Window {
         mode: TextRenderingMode,
         angle: Radians,
     ) -> Result<()> {
-        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, Some(angle))
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, Some(angle), None)
+    }
+
+    /// Paint one shaped glyph with a continuous `wdth` axis override (user space, 100 = normal).
+    pub fn paint_glyph_with_width(
+        &mut self,
+        origin: Point<Pixels>, font_id: FontId, glyph_id: GlyphId, font_size: Pixels,
+        color: Hsla, mode: TextRenderingMode, width: f32,
+    ) -> Result<()> {
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, None, Some(width.to_bits()))
+    }
+
+    /// Rotate and apply a continuous `wdth` axis override in one call.
+    pub fn paint_glyph_rotated_with_width(
+        &mut self,
+        origin: Point<Pixels>, font_id: FontId, glyph_id: GlyphId, font_size: Pixels,
+        color: Hsla, mode: TextRenderingMode, angle: Radians, width: f32,
+    ) -> Result<()> {
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, Some(angle), Some(width.to_bits()))
     }
 
     fn paint_glyph_inner(
@@ -5514,6 +5532,7 @@ impl Window {
         color: Hsla,
         mode: TextRenderingMode,
         rotation: Option<Radians>,
+        width: Option<u32>,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
@@ -5539,6 +5558,7 @@ impl Window {
             font_id,
             glyph_id,
             font_size,
+            width,
             subpixel_variant,
             scale_factor,
             is_emoji: false,
@@ -5719,6 +5739,7 @@ impl Window {
             font_id,
             glyph_id,
             font_size,
+            width: None,
             subpixel_variant: Default::default(),
             scale_factor,
             is_emoji: true,

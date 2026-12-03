@@ -22,6 +22,8 @@ members = ["gpui-pre", "gpui-pre-wgpu", "gpui-pre-platform", "folio-curl", "gpui
 gpui-pre = { path = "gpui-pre" }
 gpui-pre-wgpu = { path = "gpui-pre-wgpu" }
 gpui-pre-platform = { path = "gpui-pre-platform" }
+# 连续 wdth 可变轴需要 cosmic-text 支持 Attrs::width（shaping/advance 按轴坐标走）。
+cosmic-text = { git = "ssh://git@github.com/panzhifu/cosmic-text.git", rev = "d92920a7b10a661c9cb5a12bfad152f650b69c39" }
 
 [profile.dev]
 opt-level = 0

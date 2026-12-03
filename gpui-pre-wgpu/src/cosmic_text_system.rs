@@ -30,6 +30,7 @@ struct FontKey {
     features: FontFeatures,
     fallbacks: Option<FontFallbacks>,
     stretch: Stretch,
+    width: Option<u32>,
 }
 
 impl FontKey {
@@ -38,12 +39,14 @@ impl FontKey {
         features: FontFeatures,
         fallbacks: Option<FontFallbacks>,
         stretch: Stretch,
+        width: Option<u32>,
     ) -> Self {
         Self {
             family,
             features,
             fallbacks,
             stretch,
+            width,
         }
     }
 }
@@ -72,6 +75,7 @@ struct CosmicTextSystemState {
 
 struct LoadedFont {
     font: Arc<CosmicTextFont>,
+    width: Option<u32>,
     features: CosmicFontFeatures,
     is_known_emoji_font: bool,
     /// resolved at load time so `layout_line` shares one chain across faces.
@@ -81,6 +85,7 @@ struct LoadedFont {
 
 struct FontMatchProperties {
     primary_family_name: SharedString,
+    width: Option<u32>,
     stretch: Stretch,
     style: Style,
     weight: Weight,
@@ -90,13 +95,17 @@ struct FontMatchProperties {
 
 impl FontMatchProperties {
     fn attributes<'a>(&'a self, font_id: FontId, family_name: &'a str) -> Attrs<'a> {
-        Attrs::new()
+        let mut attrs = Attrs::new()
             .metadata(font_id.0)
             .family(Family::Name(family_name))
             .stretch(self.stretch)
             .style(self.style)
             .weight(self.weight)
-            .font_features(self.features.clone())
+            .font_features(self.features.clone());
+        if let Some(width) = self.width {
+            attrs = attrs.width(f32::from_bits(width));
+        }
+        attrs
     }
 }
 
@@ -215,6 +224,7 @@ impl PlatformTextSystem for CosmicTextSystem {
             font.features.clone(),
             font.fallbacks.clone(),
             cosmic_stretch(font.stretch),
+            font.width,
         );
         let candidates = if let Some(font_ids) = state.font_ids_by_family_cache.get(&key.clone()) {
             font_ids.as_slice()
@@ -224,6 +234,7 @@ impl PlatformTextSystem for CosmicTextSystem {
                 &font.features,
                 font.fallbacks.as_ref(),
                 cosmic_stretch(font.stretch),
+                font.width,
             )?;
             state.font_ids_by_family_cache.insert(key.clone(), font_ids);
             state.font_ids_by_family_cache[&key].as_ref()
@@ -367,6 +378,7 @@ impl CosmicTextSystemState {
 
         Some(FontMatchProperties {
             primary_family_name: first_family.0.clone().into(),
+            width: loaded_font.width,
             stretch,
             style: face.style,
             weight: face.weight,
@@ -499,12 +511,14 @@ impl CosmicTextSystemState {
         features: &FontFeatures,
         fallbacks: Option<&FontFallbacks>,
         stretch: Stretch,
+        width: Option<u32>,
     ) -> Result<SmallVec<[FontId; 4]>> {
         let loaded_font_key = FontKey::new(
             SharedString::from(name.to_owned()),
             features.clone(),
             fallbacks.cloned(),
             stretch,
+            width,
         );
 
         // recurse with `fallbacks = None` so a fallback family cannot pull in
@@ -519,13 +533,14 @@ impl CosmicTextSystemState {
                         features.clone(),
                         None,
                         stretch,
+                        width,
                     );
                     let fb_ids = if let Some(cached) =
                         self.font_ids_by_family_cache.get(&fb_key)
                     {
                         cached.clone()
                     } else {
-                        let loaded = self.load_family(fallback_name, features, None, stretch)?;
+                        let loaded = self.load_family(fallback_name, features, None, stretch, width)?;
                         self.font_ids_by_family_cache.insert(fb_key, loaded.clone());
                         loaded
                     };
@@ -570,7 +585,7 @@ impl CosmicTextSystemState {
 
             let font = self
                 .font_system
-                .get_font(database_id, cosmic_text::Weight::NORMAL)
+                .get_font_with_width(database_id, cosmic_text::Weight::NORMAL, width)
                 .context("Could not load font")?;
 
             // Faces without Latin glyphs are kept for primary lookups too.
@@ -588,6 +603,7 @@ impl CosmicTextSystemState {
             loaded_font_ids.push(font_id);
             self.loaded_fonts.push(LoadedFont {
                 font,
+                width,
                 features: cosmic_features.clone(),
                 is_known_emoji_font: check_is_known_emoji_font(&postscript_name),
                 user_fallback_chain: Arc::clone(&user_fallback_chain),
@@ -680,12 +696,24 @@ impl CosmicTextSystemState {
             params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
         );
 
+        let wdth_tag = swash::Tag::from_be_bytes(*b"wdth");
+        let wdth_coords = params.width.and_then(|bits| {
+            let variation = font_ref.variations().find_by_tag(wdth_tag)?;
+            Some(font_ref.variations().normalized_coords([(
+                wdth_tag,
+                f32::from_bits(bits).clamp(variation.min_value(), variation.max_value()),
+            )]))
+        });
+
         let mut scaler = self
             .swash_scale_context
             .builder(font_ref)
             .size(pixel_size * params.scale_factor)
-            .hint(true)
-            .build();
+            .hint(true);
+        if let Some(coords) = wdth_coords {
+            scaler = scaler.normalized_coords(coords);
+        }
+        let mut scaler = scaler.build();
 
         let sources: &[Source] = if params.is_emoji {
             &[
@@ -742,6 +770,7 @@ impl CosmicTextSystemState {
             let font_id = FontId(self.loaded_fonts.len());
             self.loaded_fonts.push(LoadedFont {
                 font,
+                width: None,
                 features: CosmicFontFeatures::new(),
                 is_known_emoji_font: check_is_known_emoji_font(&face.post_script_name),
                 user_fallback_chain: Arc::from(Vec::new()),

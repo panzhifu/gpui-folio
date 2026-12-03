@@ -1197,6 +1197,8 @@ pub struct RenderGlyphParams {
     pub font_id: FontId,
     pub glyph_id: GlyphId,
     pub font_size: Pixels,
+    /// Continuous wdth axis value (f32 bits) used for rasterization.
+    pub width: Option<u32>,
     pub subpixel_variant: Point<u8>,
     pub scale_factor: f32,
     pub is_emoji: bool,
@@ -1212,6 +1214,7 @@ impl Hash for RenderGlyphParams {
         self.font_id.0.hash(state);
         self.glyph_id.0.hash(state);
         self.font_size.0.to_bits().hash(state);
+        self.width.hash(state);
         self.subpixel_variant.hash(state);
         self.scale_factor.to_bits().hash(state);
         self.is_emoji.hash(state);
@@ -1267,6 +1270,24 @@ pub struct Font {
 
     /// The static width variant of the font face.
     pub stretch: FontStretch,
+
+    /// Continuous `wdth` axis coordinate in user space (CSS `font-stretch`
+    /// percentage, 100 = normal), stored as `f32::to_bits` so `Eq`/`Hash` hold.
+    /// When set, the shaping/advance and rasterization both use this axis value.
+    pub width: Option<u32>,
+}
+
+impl Font {
+    /// Set the continuous `wdth` axis value (user space, 100 = normal).
+    pub fn with_width(mut self, value: f32) -> Self {
+        self.width = Some(value.to_bits());
+        self
+    }
+
+    /// Read back the `wdth` axis value set by [`Self::with_width`].
+    pub fn width_value(&self) -> Option<f32> {
+        self.width.map(f32::from_bits)
+    }
 }
 
 impl Default for Font {
@@ -1284,6 +1305,7 @@ pub fn font(family: impl Into<SharedString>) -> Font {
         style: FontStyle::default(),
         stretch: FontStretch::default(),
         fallbacks: None,
+        width: None,
     }
 }
 
