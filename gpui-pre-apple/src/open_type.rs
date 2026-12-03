@@ -18,7 +18,7 @@ use core_text::{
     font::{CTFont, cascade_list_for_languages},
     font_descriptor::{
         CTFontDescriptor, CTFontDescriptorCreateWithAttributes, kCTFontCascadeListAttribute,
-        kCTFontFeatureSettingsAttribute,
+        kCTFontFeatureSettingsAttribute, kCTFontVariationAttribute,
     },
 };
 use font_kit::font::Font as FontKitFont;
@@ -72,6 +72,53 @@ pub fn apply_features_and_fallbacks(
         );
         *font = font_kit::font::Font::from_native_font(&new_font);
 
+        Ok(())
+    }
+}
+
+
+/// 给字体套上连续 `wdth` 轴变体（CSS font-stretch 百分比，100=normal）。
+/// 与 `apply_features_and_fallbacks` 同一条 descriptor 路径，shaping/advance/raster
+/// 都读 `self.fonts[font_id]`，所以变体一设定就三者同源。
+pub fn apply_width(font: &mut FontKitFont, width: f32) -> anyhow::Result<()> {
+    unsafe {
+        // CoreText 的 variation 字典：key = 轴名 "wdth"，value = 用户空间值。
+        let axis = CFString::new("wdth");
+        let value = CFNumber::from(width);
+        let keys = [axis.as_CFTypeRef()];
+        let values = [value.as_CFTypeRef()];
+        let var = CFDictionaryCreate(
+            kCFAllocatorDefault,
+            keys.as_ptr() as _,
+            values.as_ptr() as _,
+            1,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        );
+        let attr_keys = [kCTFontVariationAttribute];
+        let attr_values = [var as _];
+        let attrs = CFDictionaryCreate(
+            kCFAllocatorDefault,
+            attr_keys.as_ptr() as _,
+            attr_values.as_ptr() as _,
+            1,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        );
+        CFRelease(var as _);
+        let descriptor = CTFontDescriptorCreateWithAttributes(attrs);
+        CFRelease(attrs as _);
+        let descriptor = CTFontDescriptor::wrap_under_create_rule(descriptor);
+        let native_font = font.native_font();
+        let generated_font = &*native_font
+            .as_concrete_TypeRef()
+            .cast::<objc2_core_text::CTFont>();
+        let generated_desc = &*descriptor.as_concrete_TypeRef().cast::<objc2_core_text::CTFontDescriptor>();
+        let new_font = generated_font.copy_with_attributes(0.0, std::ptr::null(), Some(generated_desc));
+        let new_font = CTFont::wrap_under_create_rule(
+            objc2_core_foundation::CFRetained::into_raw(new_font).as_ptr().cast(),
+        );
+        *font = font_kit::font::Font::from_native_font(&new_font);
         Ok(())
     }
 }

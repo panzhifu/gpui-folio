@@ -56,7 +56,7 @@ use {
     std::sync::OnceLock,
 };
 
-use crate::open_type::apply_features_and_fallbacks;
+use crate::open_type::{apply_features_and_fallbacks, apply_width};
 
 #[allow(non_upper_case_globals)]
 const kCGImageAlphaOnly: u32 = 7;
@@ -175,7 +175,15 @@ impl PlatformTextSystem for AppleTextSystem {
                 },
             )?;
 
-            let font_id = candidates[ix];
+            let mut font_id = candidates[ix];
+            if let Some(width) = font.width_value() {
+                // 连续 wdth：按完整 Font（含 width）缓存，变体 CTFont 独立成 FontId，
+                // shaping/advance/raster 都随这个变体走。
+                let mut variant = lock.fonts[font_id.0].clone();
+                apply_width(&mut variant, width)?;
+                font_id = FontId(lock.fonts.len());
+                lock.fonts.push(variant);
+            }
             lock.font_selections.insert(font.clone(), font_id);
             Ok(font_id)
         }

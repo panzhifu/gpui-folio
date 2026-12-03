@@ -32,6 +32,8 @@ struct FontInfo {
     fallbacks: Option<IDWriteFontFallback>,
     font_collection: IDWriteFontCollection1,
     stretch: DWRITE_FONT_STRETCH,
+    /// 连续 wdth 轴值（用户空间，100=normal）， shaping 时以 axis values 设给 layout。
+    width: Option<f32>,
 }
 
 pub(crate) struct DirectWriteTextSystem {
@@ -360,7 +362,7 @@ impl DirectWriteState {
             weight,
             style,
             stretch,
-            width: _,
+            width,
         }: &Font,
         collection: &IDWriteFontCollection1,
         factory: &IDWriteFactory5,
@@ -390,7 +392,27 @@ impl DirectWriteState {
         for index in 0..total_number {
             let res = maybe!({
                 let font_face_ref = unsafe { font.GetFontFaceReference(index).log_err()? };
-                let font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
+                let font_face: IDWriteFontFace3 = if let Some(wdth) = width.map(f32::from_bits) {
+                    // 可变字体：用 axis values 创建带 wdth 的 face，让 shaping/advance 与光栅同源。
+                    let factory6: IDWriteFactory6 = unsafe { factory.cast().log_err()? };
+                    let file = unsafe { font_face_ref.GetFontFile().log_err()? };
+                    let axes = [DWRITE_FONT_AXIS_VALUE {
+                        axisTag: DWRITE_FONT_AXIS_TAG_WIDTH,
+                        value: wdth,
+                    }];
+                    let ref1 = unsafe {
+                        factory6.CreateFontFaceReference(
+                            &file,
+                            unsafe { font_face_ref.GetFontFaceIndex() },
+                            unsafe { font_face_ref.GetSimulations() },
+                            &axes,
+                        ).log_err()?
+                    };
+                    let face5 = unsafe { ref1.CreateFontFace().log_err()? };
+                    face5.cast().log_err()?
+                } else {
+                    unsafe { font_face_ref.CreateFontFace().log_err()? }
+                };
                 let direct_write_features =
                     unsafe { Self::generate_font_features(factory, features).log_err()? };
                 let fallbacks = fallbacks.as_ref().and_then(|fallbacks| {
@@ -410,6 +432,7 @@ impl DirectWriteState {
                     fallbacks,
                     font_collection: collection.clone(),
                     stretch: dwrite_stretch,
+                    width: width.map(f32::from_bits),
                 };
                 Some(font_info)
             });
@@ -526,6 +549,10 @@ impl DirectWriteState {
                 if let Some(ref fallbacks) = font_info.fallbacks {
                     format.SetFontFallback(fallbacks)?;
                 }
+                if let Some(wdth) = font_info.width {
+                    let format3: IDWriteTextFormat3 = format.cast()?;
+                    unsafe { format3.SetFontAxisValues(&[wdth_axis(wdth)])? };
+                }
 
                 let layout = components.factory.CreateTextLayout(
                     text_wide,
@@ -579,6 +606,10 @@ impl DirectWriteState {
                 text_layout.SetFontStyle(font_info.font_face.GetStyle(), text_range)?;
                 text_layout.SetFontWeight(font_info.font_face.GetWeight(), text_range)?;
                 text_layout.SetFontStretch(font_info.stretch, text_range)?;
+                if let Some(wdth) = font_info.width {
+                    let layout4: IDWriteTextLayout4 = text_layout.cast()?;
+                    unsafe { layout4.SetFontAxisValues(&[wdth_axis(wdth)], text_range)? };
+                }
                 text_layout.SetTypography(&font_info.features, text_range)?;
 
                 break_ligatures = !break_ligatures;
@@ -1598,6 +1629,14 @@ fn font_style_from_dwrite(value: DWRITE_FONT_STYLE) -> FontStyle {
 
 fn font_weight_to_dwrite(weight: FontWeight) -> DWRITE_FONT_WEIGHT {
     DWRITE_FONT_WEIGHT(weight.0 as i32)
+}
+
+/// CSS `font-stretch` 百分比（用户空间值，100=normal）对应的 DirectWrite wdth 轴。
+fn wdth_axis(value: f32) -> DWRITE_FONT_AXIS_VALUE {
+    DWRITE_FONT_AXIS_VALUE {
+        axisTag: DWRITE_FONT_AXIS_TAG_WIDTH,
+        value,
+    }
 }
 
 fn font_stretch_to_dwrite(stretch: FontStretch) -> DWRITE_FONT_STRETCH {
