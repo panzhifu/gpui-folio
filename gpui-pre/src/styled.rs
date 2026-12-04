@@ -1,3 +1,4 @@
+use crate::Pixels;
 use crate::{
     self as gpui, AbsoluteLength, AlignContent, AlignItems, AlignSelf, BorderStyle, CursorStyle,
     DefiniteLength, Display, Fill, FlexDirection, FlexWrap, Font, FontFeatures, FontStyle,
@@ -497,6 +498,13 @@ pub trait Styled: Sized {
     }
 
     /// Sets the border style of the element.
+    /// Compatibility no-op for backdrop blur.
+    ///
+    /// The 0.2.2 style tree has no backdrop field; tint from `.bg()` still works.
+    fn backdrop_blur(self, _radius: Pixels) -> Self {
+        self
+    }
+
     fn border_dashed(mut self) -> Self {
         self.style().border_style = Some(BorderStyle::Dashed);
         self
