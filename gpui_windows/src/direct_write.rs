@@ -364,6 +364,7 @@ impl DirectWriteState {
             ref fallbacks,
             weight,
             style,
+            width: _,
         }: &Font,
         collection: &IDWriteFontCollection1,
         factory: &IDWriteFactory5,
@@ -1691,6 +1692,7 @@ fn font_face_to_font(font_face: &IDWriteFontFace3, locale: &HSTRING) -> Option<F
         features: FontFeatures::default(),
         weight: font_weight_from_dwrite(weight),
         style: font_style_from_dwrite(style),
+        width: None,
         fallbacks: None,
     })
 }
