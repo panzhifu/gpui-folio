@@ -1,3 +1,4 @@
+mod page_curl;
 use crate::{CompositorGpuHint, DeviceErrorState, WgpuAtlas, WgpuContext};
 use anyhow::{Context as _, Result};
 use bytemuck::{Pod, Zeroable};
@@ -176,6 +177,7 @@ struct WgpuBindGroupLayouts {
     path_tiles: wgpu::BindGroupLayout,
     texture: wgpu::BindGroupLayout,
     surfaces: wgpu::BindGroupLayout,
+    page_curl_uniforms: wgpu::BindGroupLayout,
 }
 
 /// Shared GPU context reference, used to coordinate device recovery across multiple windows.
@@ -203,6 +205,7 @@ struct WgpuResources {
     atlas_texture_bind_groups: FxHashMap<AtlasTextureId, CachedTextureBindGroup>,
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
+    page_curl: page_curl::PageCurlResources,
     instance_data: InstanceData,
 }
 
@@ -676,12 +679,27 @@ impl WgpuRendererCore {
             ],
         });
 
+        let page_curl_uniforms = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("page_curl_uniforms"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+
         WgpuBindGroupLayouts {
             globals,
             instances,
             path_tiles,
             texture,
             surfaces,
+            page_curl_uniforms,
         }
     }
 
@@ -1273,6 +1291,14 @@ impl WgpuRendererCore {
             ],
         });
         let max_texture_size = device.limits().max_texture_dimension_2d;
+        let page_curl_pipelines =
+            page_curl::create_pipelines(&device, &bind_group_layouts, target_format);
+        let page_curl_resources = page_curl::PageCurlResources::new(
+            &device,
+            &bind_group_layouts,
+            page_curl_pipelines,
+            target_format,
+        );
 
         Self {
             resources: WgpuResources {
@@ -1284,6 +1310,7 @@ impl WgpuRendererCore {
                 atlas_texture_bind_groups: FxHashMap::default(),
                 globals_buffer,
                 globals_bind_group,
+                page_curl: page_curl_resources,
                 instance_data,
             },
             atlas,
@@ -1427,6 +1454,17 @@ impl WgpuRendererCore {
                 });
 
         {
+            let resources = &mut self.resources;
+            let device = Arc::clone(&resources.device);
+            let queue = Arc::clone(&resources.queue);
+            let layouts = &resources.bind_group_layouts;
+            let page_curl = &mut resources.page_curl;
+            page_curl.prepare(scene, &device, &queue, layouts, size)?;
+            let globals = &resources.globals_bind_group;
+            page_curl.encode_shadow(&mut encoder, globals);
+        }
+
+        {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1550,7 +1588,43 @@ impl WgpuRendererCore {
                     // implemented by the WGPU renderer.
                     PrimitiveBatch::Surfaces(_surfaces) => {}
                     // MIGRATION TODO: port page-curl WGPU draw path from gpui-folio 9910dfb.
-                    PrimitiveBatch::PageCurlMeshes(_) => {}
+                    PrimitiveBatch::PageCurlMeshes(range) => {
+                        if range.is_empty() {
+                            continue;
+                        }
+                        drop(pass);
+                        {
+                            let resources = self.resources();
+                            resources.page_curl.encode_mesh_pass(
+                                &mut encoder,
+                                frame_view,
+                                size,
+                                &resources.globals_bind_group,
+                            );
+                        }
+                        pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("resume_pass"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: frame_view,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: wgpu::LoadOp::Load,
+                                    store: wgpu::StoreOp::Store,
+                                },
+                                depth_slice: None,
+                            })],
+                            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                                view: depth_view,
+                                depth_ops: Some(wgpu::Operations {
+                                    load: wgpu::LoadOp::Load,
+                                    store: wgpu::StoreOp::Discard,
+                                }),
+                                stencil_ops: None,
+                            }),
+                            ..Default::default()
+                        });
+                        pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
+                    }
                     // Native views are only composited by the Metal renderer.
                     PrimitiveBatch::NativeViews(_) => {}
                 }
