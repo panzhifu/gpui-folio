@@ -1,3 +1,4 @@
+use crate::{PageCurlMesh, PageCurlMeshPrimitive};
 use crate::Radians;
 #[cfg(feature = "profiler")]
 use crate::DebugFrameOverlayMode;
@@ -8460,6 +8461,65 @@ impl Window {
     /// Current capture layer (0 = main scene).
     pub fn capture_layer(&self) -> u8 {
         self.next_frame.scene.capture_layer
+    }
+
+    /// Paint a prebuilt page-curl mesh into the scene.
+    pub fn paint_page_curl_mesh(&mut self, mesh: PageCurlMesh) {
+        self.invalidator.debug_assert_paint();
+        let scale_factor = self.scale_factor();
+        let content_mask = self.snapped_content_mask();
+        let viewport = self.viewport_size();
+        let mut uniforms = mesh.uniforms;
+        uniforms.page_origin = [uniforms.page_origin[0] * scale_factor, uniforms.page_origin[1] * scale_factor];
+        uniforms.page_size = [uniforms.page_size[0] * scale_factor, uniforms.page_size[1] * scale_factor];
+        uniforms.capture_origin = [uniforms.capture_origin[0] * scale_factor, uniforms.capture_origin[1] * scale_factor];
+        uniforms.back_capture_origin = [uniforms.back_capture_origin[0] * scale_factor, uniforms.back_capture_origin[1] * scale_factor];
+        uniforms.window_size = [f32::from(viewport.width) * scale_factor, f32::from(viewport.height) * scale_factor];
+        uniforms.axis_d *= scale_factor;
+        uniforms.radius *= scale_factor;
+        uniforms.camera_distance *= scale_factor;
+        uniforms.cone_a[0] *= scale_factor;
+        uniforms.cone_a[1] *= scale_factor;
+        uniforms.cone_a[3] *= scale_factor;
+        uniforms.cone_b[0] *= scale_factor;
+        uniforms.scale_factor = scale_factor;
+        self.next_frame.scene.insert_primitive(PageCurlMeshPrimitive {
+            order: 0,
+            bounds: mesh.bounds.scale(scale_factor),
+            content_mask,
+            page_bounds: mesh.page_bounds.scale(scale_factor),
+            vertices: mesh.vertices,
+            indices: mesh.indices,
+            uniforms,
+        });
+    }
+
+    /// Paint one glyph with an outline stroke behind the fill.
+    pub fn paint_glyph_with_stroke(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        mode: TextRenderingMode,
+        stroke_color: Hsla,
+        stroke_width: Pixels,
+    ) -> Result<()> {
+        if stroke_width <= px(0.) || stroke_color.a <= 0.0 {
+            return self.paint_glyph_with_mode(origin, font_id, glyph_id, font_size, color, mode);
+        }
+        let radius = stroke_width.0.max(0.0);
+        for (dx, dy) in [
+            (-radius, 0.0), (radius, 0.0), (0.0, -radius), (0.0, radius),
+            (-radius, -radius), (radius, -radius), (-radius, radius), (radius, radius),
+        ] {
+            self.paint_glyph_with_mode(
+                point(origin.x + px(dx), origin.y + px(dy)),
+                font_id, glyph_id, font_size, stroke_color, mode,
+            )?;
+        }
+        self.paint_glyph_with_mode(origin, font_id, glyph_id, font_size, color, mode)
     }
 }
 
