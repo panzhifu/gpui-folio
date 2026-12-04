@@ -18,6 +18,7 @@ default = []
 bench-support = ["gpui/bench-support", "dep:image"]
 font-kit = ["dep:font-kit"]
 test-support = ["gpui/test-support", "dep:image"]
+offscreen = ["gpui/test-support", "dep:image"]
 
 [dependencies]
 gpui.workspace = true
