@@ -2461,6 +2461,32 @@ impl WgpuHeadlessRenderer {
 
     /// Copies the current render target back to the CPU. Dimensions come from the
     /// target texture itself, so the copy can never disagree with what was rendered.
+    /// Compatibility helpers for gpui-pre-mobile's offscreen API.
+    pub fn sprite_atlas(&self) -> Arc<WgpuAtlas> {
+        self.core.atlas.clone()
+    }
+
+    pub fn max_texture_size(&self) -> u32 {
+        self.core.max_texture_size
+    }
+
+    pub fn release_render_target(&mut self) {
+        self.render_target = None;
+    }
+
+    pub fn clear_sprite_atlas(&mut self) {
+        self.core.atlas.clear();
+    }
+
+    pub fn render_to_image(
+        &mut self,
+        scene: &Scene,
+        size: Size<DevicePixels>,
+    ) -> anyhow::Result<image::RgbaImage> {
+        self.render(scene, size)?;
+        self.read_image()
+    }
+
     fn read_image(&mut self) -> anyhow::Result<image::RgbaImage> {
         let target = self
             .render_target
