@@ -438,6 +438,8 @@ impl DirectXRenderer {
                     self.draw_polychrome_sprites(texture_id, range.start, range.len())
                 }
                 PrimitiveBatch::Surfaces(range) => self.draw_surfaces(&scene.surfaces[range]),
+                // MIGRATION TODO: port page-curl DirectX draw path from gpui-folio 9910dfb.
+                PrimitiveBatch::PageCurlMeshes(_) => Ok(()),
                 // Native views are only composited on macOS.
                 PrimitiveBatch::NativeViews(_) => Ok(()),
             }
