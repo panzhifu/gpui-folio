@@ -3135,6 +3135,8 @@ pub enum TextRenderingMode {
     Subpixel,
     /// Use grayscale text rendering.
     Grayscale,
+    /// Disable antialiasing entirely.
+    Aliased,
 }
 
 /// The options that can be configured for a file dialog prompt
