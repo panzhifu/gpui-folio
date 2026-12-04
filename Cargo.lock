@@ -2107,7 +2107,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pre"
-version = "0.2.2"
+version = "0.3.14"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2193,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pre-apple"
-version = "0.1.0"
+version = "0.3.14"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2230,7 +2230,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pre-platform"
-version = "0.1.0"
+version = "0.3.14"
 dependencies = [
  "anyhow",
  "bench_metrics",
@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pre-wgpu"
-version = "0.1.0"
+version = "0.3.14"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "gpui-pre-windows"
-version = "0.1.0"
+version = "0.3.14"
 dependencies = [
  "accesskit",
  "accesskit_windows",
