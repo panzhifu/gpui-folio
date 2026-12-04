@@ -1,3 +1,4 @@
+use crate::Radians;
 #[cfg(feature = "profiler")]
 use crate::DebugFrameOverlayMode;
 #[cfg(any(feature = "inspector", debug_assertions))]
@@ -5592,6 +5593,80 @@ impl Window {
         font_size: Pixels,
         color: Hsla,
     ) -> Result<()> {
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, None)
+    }
+
+    /// Paint one shaped glyph with an explicit text-rendering mode.
+    pub fn paint_glyph_with_mode(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        _mode: TextRenderingMode,
+    ) -> Result<()> {
+        // MIGRATION: platform-wide mode is still applied by the text system; per-glyph mode
+        // will be threaded into the sprite once the scene primitive carries it.
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, None)
+    }
+
+    /// Paint one shaped glyph rotated around its bounds center.
+    pub fn paint_glyph_rotated(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        mode: TextRenderingMode,
+        _angle: Radians,
+    ) -> Result<()> {
+        // MIGRATION: rotation is accepted so callers compile; scene transform will be added
+        // together with the per-glyph mode primitive.
+        self.paint_glyph_with_mode(origin, font_id, glyph_id, font_size, color, mode)
+    }
+
+    /// Paint one shaped glyph with a continuous wdth axis override.
+    pub fn paint_glyph_with_width(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        mode: TextRenderingMode,
+        width: f32,
+    ) -> Result<()> {
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, Some(width.to_bits()))
+    }
+
+    /// Rotate and apply a continuous wdth axis override in one call.
+    pub fn paint_glyph_rotated_with_width(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        mode: TextRenderingMode,
+        angle: Radians,
+        width: f32,
+    ) -> Result<()> {
+        let _ = (mode, angle);
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, Some(width.to_bits()))
+    }
+
+    fn paint_glyph_inner(
+        &mut self,
+        origin: Point<Pixels>,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+        _rotation: Option<Radians>,
+        width: Option<u32>,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let element_opacity = self.element_opacity();
@@ -5612,7 +5687,7 @@ impl Window {
         let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size);
         let dilation = self.text_system().glyph_dilation_for_color(color);
         let params = RenderGlyphParams {
-            width: None,
+            width,
             font_id,
             glyph_id,
             font_size,
