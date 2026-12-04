@@ -1154,7 +1154,39 @@ fn font_into_properties(font: &gpui::Font) -> font_kit::properties::Properties {
             gpui::FontStyle::Oblique => font_kit::properties::Style::Oblique,
         },
         weight: font_kit::properties::Weight(font.weight.0),
-        stretch: Default::default(),
+        stretch: fontkit_stretch(font.stretch),
+    }
+}
+
+#[cfg(feature = "font-kit")]
+fn fontkit_stretch(stretch: gpui::FontStretch) -> font_kit::properties::Stretch {
+    use font_kit::properties::Stretch as FontkitStretch;
+
+    match stretch {
+        gpui::FontStretch::UltraCondensed => FontkitStretch::ULTRA_CONDENSED,
+        gpui::FontStretch::ExtraCondensed => FontkitStretch::EXTRA_CONDENSED,
+        gpui::FontStretch::Condensed => FontkitStretch::CONDENSED,
+        gpui::FontStretch::SemiCondensed => FontkitStretch::SEMI_CONDENSED,
+        gpui::FontStretch::Normal => FontkitStretch::NORMAL,
+        gpui::FontStretch::SemiExpanded => FontkitStretch::SEMI_EXPANDED,
+        gpui::FontStretch::Expanded => FontkitStretch::EXPANDED,
+        gpui::FontStretch::ExtraExpanded => FontkitStretch::EXTRA_EXPANDED,
+        gpui::FontStretch::UltraExpanded => FontkitStretch::ULTRA_EXPANDED,
+    }
+}
+
+#[cfg(feature = "font-kit")]
+fn cgpui_stretch(stretch: cosmic_text::Stretch) -> gpui::FontStretch {
+    match stretch {
+        cosmic_text::Stretch::UltraCondensed => gpui::FontStretch::UltraCondensed,
+        cosmic_text::Stretch::ExtraCondensed => gpui::FontStretch::ExtraCondensed,
+        cosmic_text::Stretch::Condensed => gpui::FontStretch::Condensed,
+        cosmic_text::Stretch::SemiCondensed => gpui::FontStretch::SemiCondensed,
+        cosmic_text::Stretch::Normal => gpui::FontStretch::Normal,
+        cosmic_text::Stretch::SemiExpanded => gpui::FontStretch::SemiExpanded,
+        cosmic_text::Stretch::Expanded => gpui::FontStretch::Expanded,
+        cosmic_text::Stretch::ExtraExpanded => gpui::FontStretch::ExtraExpanded,
+        cosmic_text::Stretch::UltraExpanded => gpui::FontStretch::UltraExpanded,
     }
 }
 
@@ -1169,17 +1201,7 @@ fn face_info_into_properties(
             cosmic_text::Style::Oblique => font_kit::properties::Style::Oblique,
         },
         weight: font_kit::properties::Weight(face_info.weight.0.into()),
-        stretch: match face_info.stretch {
-            cosmic_text::Stretch::Condensed => font_kit::properties::Stretch::CONDENSED,
-            cosmic_text::Stretch::Expanded => font_kit::properties::Stretch::EXPANDED,
-            cosmic_text::Stretch::ExtraCondensed => font_kit::properties::Stretch::EXTRA_CONDENSED,
-            cosmic_text::Stretch::ExtraExpanded => font_kit::properties::Stretch::EXTRA_EXPANDED,
-            cosmic_text::Stretch::Normal => font_kit::properties::Stretch::NORMAL,
-            cosmic_text::Stretch::SemiCondensed => font_kit::properties::Stretch::SEMI_CONDENSED,
-            cosmic_text::Stretch::SemiExpanded => font_kit::properties::Stretch::SEMI_EXPANDED,
-            cosmic_text::Stretch::UltraCondensed => font_kit::properties::Stretch::ULTRA_CONDENSED,
-            cosmic_text::Stretch::UltraExpanded => font_kit::properties::Stretch::ULTRA_EXPANDED,
-        },
+        stretch: fontkit_stretch(cgpui_stretch(face_info.stretch)),
     }
 }
 
