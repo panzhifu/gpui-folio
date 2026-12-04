@@ -102,14 +102,10 @@ fn read_background(cursor: ptr<function, InstanceCursor>) -> Background {
         read_word(cursor),
         read_hsla(cursor),
         read_f32(cursor),
-        array<LinearColorStop, 4>(
-            read_color_stop(cursor),
-            read_color_stop(cursor),
+        array<LinearColorStop, 2>(
             read_color_stop(cursor),
             read_color_stop(cursor),
         ),
-        read_word(cursor),
-        read_word(cursor),
         read_word(cursor),
     );
 }
@@ -142,8 +138,7 @@ fn read_transformation(cursor: ptr<function, InstanceCursor>) -> TransformationM
 fn load_quad(instance_id: u32) -> Quad {
     // Keep this fixed-layout decoder explicit. Some WebGL shader compilers fail
     // to optimize the cursor's branches and dynamic vector indexing for quads.
-    // Background is 120B (30 words); Quad is 208B (52 words = 13 texels).
-    let first_texel_index = instance_id * 13u;
+    let first_texel_index = instance_id * 10u;
     let width = textureDimensions(t_instances).x;
     let texel0 = fetch_instance_texel(first_texel_index, width);
     let texel1 = fetch_instance_texel(first_texel_index + 1u, width);
@@ -155,9 +150,6 @@ fn load_quad(instance_id: u32) -> Quad {
     let texel7 = fetch_instance_texel(first_texel_index + 7u, width);
     let texel8 = fetch_instance_texel(first_texel_index + 8u, width);
     let texel9 = fetch_instance_texel(first_texel_index + 9u, width);
-    let texel10 = fetch_instance_texel(first_texel_index + 10u, width);
-    let texel11 = fetch_instance_texel(first_texel_index + 11u, width);
-    let texel12 = fetch_instance_texel(first_texel_index + 12u, width);
 
     let values0 = bitcast<vec4<f32>>(texel0);
     let values1 = bitcast<vec4<f32>>(texel1);
@@ -169,9 +161,6 @@ fn load_quad(instance_id: u32) -> Quad {
     let values7 = bitcast<vec4<f32>>(texel7);
     let values8 = bitcast<vec4<f32>>(texel8);
     let values9 = bitcast<vec4<f32>>(texel9);
-    let values10 = bitcast<vec4<f32>>(texel10);
-    let values11 = bitcast<vec4<f32>>(texel11);
-    let values12 = bitcast<vec4<f32>>(texel12);
 
     return Quad(
         texel0.x,
@@ -183,7 +172,7 @@ fn load_quad(instance_id: u32) -> Quad {
             texel2.w,
             Hsla(values3.x, values3.y, values3.z, values3.w),
             values4.x,
-            array<LinearColorStop, 4>(
+            array<LinearColorStop, 2>(
                 LinearColorStop(
                     Hsla(values4.y, values4.z, values4.w, values5.x),
                     values5.y,
@@ -192,22 +181,12 @@ fn load_quad(instance_id: u32) -> Quad {
                     Hsla(values5.z, values5.w, values6.x, values6.y),
                     values6.z,
                 ),
-                LinearColorStop(
-                    Hsla(values6.w, values7.x, values7.y, values7.z),
-                    values7.w,
-                ),
-                LinearColorStop(
-                    Hsla(values8.x, values8.y, values8.z, values8.w),
-                    values9.x,
-                ),
             ),
-            values9.y,
-            values9.z,
-            values9.w,
+            texel6.w,
         ),
-        Hsla(values10.x, values10.y, values10.z, values10.w),
-        Corners(values11.x, values11.y, values11.z, values11.w),
-        Edges(values12.x, values12.y, values12.z, values12.w),
+        Hsla(values7.x, values7.y, values7.z, values7.w),
+        Corners(values8.x, values8.y, values8.z, values8.w),
+        Edges(values9.x, values9.y, values9.z, values9.w),
     );
 }
 
@@ -256,7 +235,7 @@ fn load_path_curve(index: u32) -> PathCurve {
 }
 
 fn load_path_paint(index: u32) -> PathPaint {
-    var cursor = instance_cursor((globals.path_paint_base + index) * 40u);
+    var cursor = instance_cursor((globals.path_paint_base + index) * 28u);
     return PathPaint(
         read_bounds(&cursor),
         read_bounds(&cursor),

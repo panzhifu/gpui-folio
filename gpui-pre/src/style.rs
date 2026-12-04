@@ -5,13 +5,13 @@ use std::{
 };
 
 use crate::{
-    AbsoluteLength, App, BackdropGlass, Background, BackgroundTag, BorderStyle, Bounds,
-    ContentMask, Corners, CornersRefinement, CursorStyle, DefiniteLength, DevicePixels, Edges,
-    EdgesRefinement, Font, FontFallbacks, FontFeatures, FontStretch, FontStyle, FontWeight,
-    GridLocation, Hsla, Length, Pixels, Point, PointRefinement, Rgba, SharedString, Size,
-    SizeRefinement, Styled, TextRun, Window, black, phi, point, px, quad, rems, size,
+    AbsoluteLength, App, Background, BackgroundTag, BorderStyle, Bounds, ContentMask, Corners,
+    CornersRefinement, CursorStyle, DefiniteLength, DevicePixels, Edges, EdgesRefinement, Font,
+    FontFallbacks, FontFeatures, FontStyle, FontWeight, GridLocation, Hsla, Length, Pixels, Point,
+    PointRefinement, Rgba, SharedString, Size, SizeRefinement, Styled, TextRun, Window, black, phi,
+    point, px, quad, rems, size,
 };
-use collections::HashSet;
+use gpui_util::collections::FxHashSet;
 use refineable::Refineable;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -278,13 +278,6 @@ pub struct Style {
     /// The fill color of this element
     pub background: Option<Fill>,
 
-    /// 这一格的**背景模糊**半径。`Pixels(0.)`（默认）= 不画玻璃。
-    ///
-    /// 玻璃只负责把底下已经画好的那一块模糊掉，颜色仍然由上面的 `background` 那一层
-    /// 半透明 tint 提供，所以两者可以各调各的。只有 wgpu 那条渲染路径真做模糊，
-    /// Metal 与 DirectX 会跳过玻璃、只剩 tint。
-    pub backdrop_blur: Pixels,
-
     /// The border color of this element
     pub border_color: Option<Hsla>,
 
@@ -467,12 +460,6 @@ pub struct TextStyle {
     /// The font style, e.g. italic
     pub font_style: FontStyle,
 
-    /// The static font stretch, e.g. condensed
-    pub font_stretch: FontStretch,
-
-    /// Continuous `wdth` axis value (user space, 100 = normal) as f32 bits.
-    pub font_width: Option<u32>,
-
     /// The background color of the text
     pub background_color: Option<Hsla>,
 
@@ -507,8 +494,6 @@ impl Default for TextStyle {
             line_height: phi(),
             font_weight: FontWeight::default(),
             font_style: FontStyle::default(),
-            font_stretch: FontStretch::default(),
-            font_width: None,
             background_color: None,
             underline: None,
             strikethrough: None,
@@ -562,8 +547,6 @@ impl TextStyle {
             fallbacks: self.font_fallbacks.clone(),
             weight: self.font_weight,
             style: self.font_style,
-            stretch: self.font_stretch,
-            width: self.font_width,
         }
     }
 
@@ -582,8 +565,6 @@ impl TextStyle {
                 fallbacks: self.font_fallbacks.clone(),
                 weight: self.font_weight,
                 style: self.font_style,
-                stretch: self.font_stretch,
-                width: self.font_width,
             },
             color: self.color,
             background_color: self.background_color,
@@ -730,15 +711,6 @@ impl Style {
         window.paint_drop_shadows(bounds, corner_radii, &self.box_shadow);
 
         let background_color = self.background.as_ref().and_then(Fill::color);
-        if self.backdrop_blur.0 > 0. {
-            // 玻璃画在 tint quad **之前**，于是它的 order 比 tint 与全部子元素都低：
-            // 渲染器就在这一处把主 pass 切开，底下那一块进模糊，tint 与字都压在结果上。
-            window.paint_backdrop_glass(BackdropGlass {
-                bounds,
-                corner_radii,
-                blur_radius: self.backdrop_blur,
-            });
-        }
         if background_color.is_some_and(|color| !color.is_transparent()) {
             let mut border_color = match background_color {
                 Some(color) => match color.tag {
@@ -808,7 +780,6 @@ impl Default for Style {
             allow_concurrent_scroll: false,
             restrict_scroll_to_axis: false,
             scrollbar_width: AbsoluteLength::default(),
-            backdrop_blur: px(0.),
             position: Position::Relative,
             inset: Edges::auto(),
             margin: Edges::<Length>::zero(),
@@ -1033,7 +1004,7 @@ pub fn combine_highlights(
     endpoints.sort_unstable_by_key(|(position, _, _)| *position);
     let mut endpoints = endpoints.into_iter().peekable();
 
-    let mut active_styles = HashSet::default();
+    let mut active_styles = FxHashSet::default();
     let mut ix = 0;
     iter::from_fn(move || {
         while let Some((endpoint_ix, highlight_id, is_start)) = endpoints.peek() {
@@ -1363,9 +1334,7 @@ mod tests {
 
     use super::*;
 
-    use util_macros::perf;
-
-    #[perf]
+    #[test]
     fn test_basic_highlight_style_combination() {
         let style_a = HighlightStyle::default();
         let style_b = HighlightStyle::default();
@@ -1450,7 +1419,7 @@ mod tests {
         );
     }
 
-    #[perf]
+    #[test]
     fn test_combine_highlights() {
         assert_eq!(
             combine_highlights(
@@ -1539,7 +1508,7 @@ mod tests {
         );
     }
 
-    #[perf]
+    #[test]
     fn test_text_style_refinement() {
         let mut style = Style::default();
         style.refine(&StyleRefinement::default().text_size(px(20.0)));

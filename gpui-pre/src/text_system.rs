@@ -13,13 +13,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bounds, DevicePixels, GlyphOutline, Hsla, Pixels, PlatformTextSystem, Point, Result,
-    SharedString, Size, StrikethroughStyle, TextRenderingMode, UnderlineStyle, px,
+    Bounds, DevicePixels, Hsla, Pixels, PlatformTextSystem, Point, Result, SharedString, Size,
+    StrikethroughStyle, TextRenderingMode, UnderlineStyle, px,
 };
 use anyhow::Context as _;
-use collections::{FxHashMap, FxHashSet};
 use core::fmt;
 use derive_more::{Add, Deref, FromStr, Sub};
+use gpui_util::{
+    canonical_float_bits,
+    collections::{FxHashMap, FxHashSet},
+};
 use itertools::Itertools;
 use parking_lot::{Mutex, RwLock, RwLockUpgradableReadGuard};
 use smallvec::{SmallVec, smallvec};
@@ -306,47 +309,6 @@ impl TextSystem {
         Ok(())
     }
 
-    /// Add fonts and return the family names the platform database reported for
-    /// each source (outer index = source, inner = families).
-    ///
-    /// Use this instead of [`Self::add_fonts`] when the caller has to map a source
-    /// to its own family names (a reader registering a book's embedded fonts).
-    pub fn add_fonts_with_families(
-        &self,
-        fonts: Vec<Cow<'static, [u8]>>,
-    ) -> Result<Vec<Vec<String>>> {
-        let families = self.platform_text_system.add_fonts_with_families(fonts)?;
-        self.font_ids_by_font.write().clear();
-        self.missing_glyph_reporter.reset();
-        self.font_generation.fetch_add(1, Ordering::Release);
-        Ok(families)
-    }
-
-    /// Add font files from disk and return the family names the platform database
-    /// reports for each path (outer index = path, inner = families).
-    ///
-    /// Unlike [`Self::add_fonts`], the bytes stay on disk: the database keeps the
-    /// paths and maps the files in lazily, so a registered-but-unused font does
-    /// not hold memory. Paths the database already knows are skipped by the
-    /// backend and still report their families.
-    pub fn add_font_files(&self, paths: Vec<std::path::PathBuf>) -> Result<Vec<Vec<String>>> {
-        let families = self.platform_text_system.add_font_files(paths)?;
-        self.font_ids_by_font.write().clear();
-        self.missing_glyph_reporter.reset();
-        self.font_generation.fetch_add(1, Ordering::Release);
-        Ok(families)
-    }
-
-    /// Remove every face backed by the given files from the platform database.
-    /// Cached font resolution is invalidated just like an installation.
-    pub fn remove_font_files(&self, paths: Vec<std::path::PathBuf>) -> Result<()> {
-        self.platform_text_system.remove_font_files(paths)?;
-        self.font_ids_by_font.write().clear();
-        self.missing_glyph_reporter.reset();
-        self.font_generation.fetch_add(1, Ordering::Release);
-        Ok(())
-    }
-
     /// Takes the receiver for missing-glyph reports.
     ///
     /// Only one receiver is available for each text system. Returns `None` when
@@ -396,46 +358,6 @@ impl TextSystem {
             return *font_id;
         }
         self.resolve_font_uncached(font)
-    }
-
-    /// Like [`Self::resolve_font`], but reports a missing font instead of
-    /// panicking.
-    ///
-    /// This is the fallible entry point callers use when the family name came
-    /// from a book or a config file (where a typo is data, not a bug).
-    pub fn try_resolve_font(&self, font: &Font) -> Result<FontId> {
-        if let Ok(font_id) = self.platform_text_system.font_id(font) {
-            return Ok(font_id);
-        }
-        for fallback in &self.fallback_font_stack {
-            if let Ok(font_id) = self.platform_text_system.font_id(fallback) {
-                return Ok(font_id);
-            }
-        }
-        Err(anyhow::anyhow!(
-            "failed to resolve font '{}' or any of the fallbacks: {}",
-            font.family,
-            self.fallback_font_stack
-                .iter()
-                .map(|fallback| &fallback.family)
-                .join(", ")
-        ))
-    }
-
-    /// Whether the font selected by `font` itself (no global fallback stack)
-    /// has a glyph for `ch`.
-    ///
-    /// This is a real lookup in the font database: it resolves the family,
-    /// loads the face, and asks its character map. Device fonts can therefore be
-    /// checked without holding their bytes. Returns `false` when the family
-    /// cannot be resolved, which includes faces a platform filters out of the
-    /// primary set.
-    pub fn font_has_glyph(&self, font: &Font, ch: char) -> bool {
-        self.platform_text_system
-            .font_id(font)
-            .ok()
-            .and_then(|font_id| self.platform_text_system.glyph_for_char(font_id, ch))
-            .is_some()
     }
 
     /// Prewarm any system font caches needed to shape text.
@@ -609,11 +531,6 @@ impl TextSystem {
         }
     }
 
-    /// 字形轮廓（font units）；后端不支持时返回 unsupported，调用方回退近似描边。
-    pub(crate) fn glyph_outline(&self, font_id: FontId, glyph_id: GlyphId) -> GlyphOutline {
-        self.platform_text_system.glyph_outline(font_id, glyph_id)
-    }
-
     /// Get the rasterized size and location of a specific, rendered glyph.
     pub(crate) fn raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
         let raster_bounds = self.raster_bounds.upgradable_read();
@@ -737,6 +654,11 @@ impl WindowTextSystem {
         }
     }
 
+    /// Changes whenever fonts are added, which can change how any text is shaped.
+    pub(crate) fn font_generation(&self) -> usize {
+        self.text_system.font_generation.load(Ordering::Acquire)
+    }
+
     pub(crate) fn layout_index(&self) -> LineLayoutIndex {
         self.line_layout_cache.layout_index()
     }
@@ -747,6 +669,11 @@ impl WindowTextSystem {
 
     pub(crate) fn truncate_layouts(&self, index: LineLayoutIndex) {
         self.line_layout_cache.truncate_layouts(index)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn last_frame_wrapped_line_count(&self) -> usize {
+        self.line_layout_cache.last_frame_wrapped_line_count()
     }
 
     /// Shape the given line, at the given font_size, for painting to the screen.
@@ -1197,13 +1124,10 @@ pub struct RenderGlyphParams {
     pub font_id: FontId,
     pub glyph_id: GlyphId,
     pub font_size: Pixels,
-    /// Continuous wdth axis value (f32 bits) used for rasterization.
-    pub width: Option<u32>,
     pub subpixel_variant: Point<u8>,
     pub scale_factor: f32,
     pub is_emoji: bool,
     pub subpixel_rendering: bool,
-    pub aliased: bool,
     pub dilation: u8,
 }
 
@@ -1213,39 +1137,13 @@ impl Hash for RenderGlyphParams {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.font_id.0.hash(state);
         self.glyph_id.0.hash(state);
-        self.font_size.0.to_bits().hash(state);
-        self.width.hash(state);
+        self.font_size.hash(state);
         self.subpixel_variant.hash(state);
-        self.scale_factor.to_bits().hash(state);
+        canonical_float_bits(self.scale_factor).hash(state);
         self.is_emoji.hash(state);
         self.subpixel_rendering.hash(state);
-        self.aliased.hash(state);
         self.dilation.hash(state);
     }
-}
-
-/// The width of a font face relative to the normal face in the family.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, JsonSchema)]
-pub enum FontStretch {
-    /// The narrowest static face.
-    UltraCondensed,
-    /// Narrower than condensed, wider than ultra-condensed.
-    ExtraCondensed,
-    /// A static condensed face.
-    Condensed,
-    /// Slightly narrower than normal.
-    SemiCondensed,
-    /// The normal static face.
-    #[default]
-    Normal,
-    /// Slightly wider than normal.
-    SemiExpanded,
-    /// A static expanded face.
-    Expanded,
-    /// Wider than expanded, narrower than ultra-expanded.
-    ExtraExpanded,
-    /// The widest static face.
-    UltraExpanded,
 }
 
 /// The configuration details for identifying a specific font.
@@ -1267,27 +1165,6 @@ pub struct Font {
 
     /// The font style.
     pub style: FontStyle,
-
-    /// The static width variant of the font face.
-    pub stretch: FontStretch,
-
-    /// Continuous `wdth` axis coordinate in user space (CSS `font-stretch`
-    /// percentage, 100 = normal), stored as `f32::to_bits` so `Eq`/`Hash` hold.
-    /// When set, the shaping/advance and rasterization both use this axis value.
-    pub width: Option<u32>,
-}
-
-impl Font {
-    /// Set the continuous `wdth` axis value (user space, 100 = normal).
-    pub fn with_width(mut self, value: f32) -> Self {
-        self.width = Some(value.to_bits());
-        self
-    }
-
-    /// Read back the `wdth` axis value set by [`Self::with_width`].
-    pub fn width_value(&self) -> Option<f32> {
-        self.width.map(f32::from_bits)
-    }
 }
 
 impl Default for Font {
@@ -1303,9 +1180,7 @@ pub fn font(family: impl Into<SharedString>) -> Font {
         features: FontFeatures::default(),
         weight: FontWeight::default(),
         style: FontStyle::default(),
-        stretch: FontStretch::default(),
         fallbacks: None,
-        width: None,
     }
 }
 
@@ -1534,41 +1409,5 @@ mod missing_glyph_tests {
 
     fn missing_glyph(grapheme: &'static str) -> MissingGlyph {
         MissingGlyph::new(grapheme.into(), FallbackFontClass::Proportional)
-    }
-}
-
-#[cfg(test)]
-mod glyph_cache_key_tests {
-    use super::*;
-    use std::hash::{DefaultHasher, Hash, Hasher};
-
-    #[test]
-    fn aliased_glyph_params_have_distinct_cache_keys() {
-        let plain = RenderGlyphParams {
-            font_id: FontId(7),
-            glyph_id: GlyphId(3),
-            font_size: px(16.),
-            subpixel_variant: Default::default(),
-            scale_factor: 1.0,
-            is_emoji: false,
-            subpixel_rendering: false,
-            aliased: false,
-            dilation: 0,
-        };
-        let aliased = RenderGlyphParams {
-            aliased: true,
-            ..plain.clone()
-        };
-        assert_ne!(plain, aliased);
-        let hash = |params: &RenderGlyphParams| {
-            let mut hasher = DefaultHasher::new();
-            params.hash(&mut hasher);
-            hasher.finish()
-        };
-        assert_ne!(hash(&plain), hash(&aliased));
-        assert_eq!(
-            AtlasKey::from(aliased).texture_kind(),
-            AtlasTextureKind::Monochrome
-        );
     }
 }

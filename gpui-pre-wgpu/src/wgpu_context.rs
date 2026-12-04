@@ -1,4 +1,3 @@
-// Modified for gpui-pre (snapshot of zed@f126950): adapt device queues and sRGB detection to wgpu 30.0.1.
 #[cfg(not(target_family = "wasm"))]
 use crate::{WgpuRenderer, WgpuSurfaceConfig};
 #[cfg(not(target_family = "wasm"))]
@@ -89,21 +88,6 @@ pub enum WgpuBackend {
     BrowserWebGpu,
     Gl,
     Native(wgpu::Backend),
-}
-
-impl WgpuBackend {
-    /// Any OpenGL-shaped backend.
-    ///
-    /// `Gl` is what the wasm build selects; a GLES device on a native target arrives
-    /// as `Native(Backend::Gl)`, so code that means "the GL driver, wherever it came
-    /// from" has to ask both.
-    pub fn is_gl(self) -> bool {
-        match self {
-            Self::Gl => true,
-            Self::Native(backend) => backend == wgpu::Backend::Gl,
-            Self::BrowserWebGpu => false,
-        }
-    }
 }
 
 #[cfg(target_family = "wasm")]
@@ -197,23 +181,9 @@ impl WgpuContext {
         ))
     }
 
-    /// Unlike [`Self::new_headless`], creates a fresh device from `instance` on every
-    /// call instead of sharing one, since callers choose different backends.
-    #[cfg(all(not(target_family = "wasm"), feature = "offscreen"))]
-    pub(crate) fn new_headless_with_instance(
-        instance: wgpu::Instance,
-    ) -> anyhow::Result<(Self, wgpu::TextureFormat)> {
-        Self::create_headless(instance)
-    }
-
     #[cfg(all(
         not(target_family = "wasm"),
-        any(
-            test,
-            feature = "bench-support",
-            feature = "test-support",
-            feature = "offscreen"
-        )
+        any(test, feature = "bench-support", feature = "test-support")
     ))]
     pub(crate) fn new_headless() -> anyhow::Result<(Self, wgpu::TextureFormat)> {
         // Creating a device takes tens of milliseconds, and benchmarks create a headless
@@ -228,21 +198,17 @@ impl WgpuContext {
         {
             return Ok((context.clone(), *format));
         }
-        let created = Self::create_headless(Self::instance(None))?;
+        let created = Self::create_headless()?;
         *headless = Some(created.clone());
         Ok(created)
     }
 
     #[cfg(all(
         not(target_family = "wasm"),
-        any(
-            test,
-            feature = "bench-support",
-            feature = "test-support",
-            feature = "offscreen"
-        )
+        any(test, feature = "bench-support", feature = "test-support")
     ))]
-    fn create_headless(instance: wgpu::Instance) -> anyhow::Result<(Self, wgpu::TextureFormat)> {
+    fn create_headless() -> anyhow::Result<(Self, wgpu::TextureFormat)> {
+        let instance = Self::instance(None);
         let device_id_filter = Self::device_id_filter();
         let (adapter, device, queue, dual_source_blending, color_texture_format, target_format) =
             gpui::block_on(async {
@@ -305,12 +271,7 @@ impl WgpuContext {
 
     #[cfg(all(
         not(target_family = "wasm"),
-        any(
-            test,
-            feature = "bench-support",
-            feature = "test-support",
-            feature = "offscreen"
-        )
+        any(test, feature = "bench-support", feature = "test-support")
     ))]
     /// Both candidates are 8-bit RGBA-ordered or BGRA-ordered formats: headless readback
     /// copies rows as 4 bytes per pixel and only swizzles, so no other formats may be added
@@ -491,29 +452,14 @@ impl WgpuContext {
         }
 
         let color_atlas_texture_format = Self::select_color_texture_format(adapter)?;
-        #[cfg(target_family = "wasm")]
-        let required_limits = if adapter.get_info().backend == wgpu::Backend::Gl {
+        let base_limits = if Self::requires_texture_instance_data(adapter) {
             wgpu::Limits::downlevel_webgl2_defaults()
-                .using_resolution(adapter.limits())
-                .using_alignment(adapter.limits())
         } else {
             wgpu::Limits::downlevel_defaults()
-                .using_resolution(adapter.limits())
-                .using_alignment(adapter.limits())
         };
-        #[cfg(not(target_family = "wasm"))]
-        // `downlevel_defaults()` 从 `default()` 继承一整套高值，而 GLES 适配器把
-        // compute 与 storage buffer **两族整族报成 0**；后面那两个 `using_*` 只夹分辨率
-        // 与对齐，于是 `request_device` 逐条校验失败，一个 adapter 都留不下
-        // （鸿蒙模拟器实测，三条依次冒出来）：
-        //   Limit 'max_compute_workgroups_per_dimension' value 65535     is better than allowed 0
-        //   Limit 'max_compute_workgroup_size_z'         value 64        is better than allowed 0
-        //   Limit 'max_storage_buffer_binding_size'      value 134217728 is better than allowed 0
-        // 逐族夹是打地鼠（`Limits` 有 51 格，一半还是实验性的），直接按适配器报的那一份
-        // 要 —— 那本来就是设备上界，也是 wgpu 文档推荐的写法。
-        // wasm 那一支不动：`downlevel_webgl2_defaults()` 自己就把 compute 归零了。
-        #[cfg(not(target_family = "wasm"))]
-        let required_limits = adapter.limits();
+        let required_limits = base_limits
+            .using_resolution(adapter.limits())
+            .using_alignment(adapter.limits());
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -523,6 +469,7 @@ impl WgpuContext {
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                default_queue: wgpu::QueueDescriptor::default(),
             })
             .await
             .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
@@ -727,10 +674,12 @@ impl WgpuContext {
         let (surface_config, _, _) =
             WgpuRenderer::surface_configuration(surface, adapter, &device, config)?;
         let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let out_of_memory_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
 
         surface.configure(&device, &surface_config);
 
-        let error = error_scope.pop().await;
+        let out_of_memory_error = out_of_memory_scope.pop().await;
+        let error = error_scope.pop().await.or(out_of_memory_error);
         if let Some(e) = error {
             anyhow::bail!("surface configuration failed: {e}");
         }
@@ -785,26 +734,18 @@ impl WgpuContext {
         self.backend
     }
 
-    /// Whether instance data travels through a texture instead of a storage buffer.
-    ///
-    /// WebGL2 has no SSBOs — and neither does a plain GLES 3.0 driver. wgpu-core
-    /// refuses a `BufferBindingType::Storage` entry visible to the vertex stage
-    /// unless `DownlevelFlags::VERTEX_STORAGE` is set, which is exactly the case on
-    /// the HarmonyOS emulator (its GLES reports `storage_buffers_per_stage = 0`), so
-    /// asking the adapter rather than the target family is what turns "no adapter
-    /// can configure this surface" into a drawn frame. A GL device that *does* have
-    /// vertex storage keeps the buffer path, so this changes nothing on Android or on
-    /// the wasm build's WebGPU path.
-    pub fn uses_webgl_instance_data(&self) -> bool {
-        if !self.backend.is_gl() {
+    pub fn uses_texture_instance_data(&self) -> bool {
+        Self::requires_texture_instance_data(&self.adapter)
+    }
+
+    fn requires_texture_instance_data(adapter: &wgpu::Adapter) -> bool {
+        if adapter.get_info().backend != wgpu::Backend::Gl {
             return false;
         }
-        cfg!(target_family = "wasm")
-            || !self
-                .adapter
-                .get_downlevel_capabilities()
-                .flags
-                .contains(wgpu::DownlevelFlags::VERTEX_STORAGE)
+        !adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::VERTEX_STORAGE | wgpu::DownlevelFlags::FRAGMENT_STORAGE)
     }
 
     pub fn supports_dual_source_blending(&self) -> bool {

@@ -1,0 +1,10 @@
+[net]
+git-fetch-with-cli = true
+
+[source."git+https://github.com/zed-industries/scap?rev=b5c86ec58dd4b6b7732bf6ac8be03d6b1f190a82"]
+git = "file:///D:/Github/folio/target/scratch/gpui-folio-migration/target/scratch/scap-bare.git"
+rev = "b5c86ec58dd4b6b7732bf6ac8be03d6b1f190a82"
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "target/scratch/scap-checkout"

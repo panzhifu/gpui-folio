@@ -21,6 +21,11 @@ pub extern crate subsecond;
 extern crate self as gpui;
 
 pub mod colors;
+pub use page_curl::*;
+pub use glyph_outline::glyph_outline_from_bytes;
+mod page_curl;
+mod glyph_stroke;
+mod glyph_outline;
 pub mod prelude;
 pub mod profiler;
 
@@ -30,7 +35,6 @@ mod app;
 mod arena;
 mod asset_cache;
 mod assets;
-mod backdrop;
 mod bounds_tree;
 mod color;
 mod element;
@@ -39,14 +43,11 @@ mod executor;
 mod geometry;
 mod gestures;
 mod global;
-mod glyph_outline;
-mod glyph_stroke;
 mod input;
 mod inspector;
 mod interactive;
 mod key_dispatch;
 mod keymap;
-mod page_curl;
 mod path_builder;
 mod path_winding;
 mod platform;
@@ -122,7 +123,6 @@ pub use anyhow::Result;
 pub use app::*;
 pub use asset_cache::*;
 pub use assets::*;
-pub use backdrop::*;
 pub use color::*;
 pub use element::*;
 pub use elements::*;
@@ -130,7 +130,6 @@ pub use executor::*;
 pub use geometry::*;
 pub use gestures::*;
 pub use global::*;
-pub use glyph_outline::glyph_outline_from_bytes;
 pub use gpui_macros::{
     AppContext, IntoElement, Render, VisualContext, bench, property_test, register_action, test,
 };
@@ -140,7 +139,6 @@ pub use input::*;
 pub use inspector::*;
 pub use interactive::*;
 pub use keymap::*;
-pub use page_curl::*;
 pub use path_builder::*;
 pub(crate) use path_winding::*;
 pub use platform::*;
@@ -200,6 +198,7 @@ pub trait AppContext {
     ) -> Entity<T>;
 
     /// Update a entity in the app context.
+    #[track_caller]
     fn update_entity<T, R>(
         &mut self,
         handle: &Entity<T>,
