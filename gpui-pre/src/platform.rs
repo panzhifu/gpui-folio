@@ -1666,6 +1666,33 @@ impl GlyphOutline {
 
 pub trait PlatformTextSystem: Send + Sync {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()>;
+    /// Like [`Self::add_fonts`], but returns the family names reported for each source.
+    fn add_fonts_with_families(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<Vec<Vec<String>>> {
+        let mut families = Vec::with_capacity(fonts.len());
+        for bytes in fonts {
+            let before = self.all_font_names();
+            self.add_fonts(vec![bytes])?;
+            let after = self.all_font_names();
+            families.push(after.into_iter().filter(|name| !before.contains(name)).collect());
+        }
+        Ok(families)
+    }
+    /// Register font files by path; the default reads bytes eagerly.
+    fn add_font_files(&self, paths: Vec<std::path::PathBuf>) -> Result<Vec<Vec<String>>> {
+        let mut families = Vec::with_capacity(paths.len());
+        for path in paths {
+            let bytes = std::fs::read(&path)?;
+            let before = self.all_font_names();
+            self.add_fonts(vec![Cow::Owned(bytes)])?;
+            let after = self.all_font_names();
+            families.push(after.into_iter().filter(|name| !before.contains(name)).collect());
+        }
+        Ok(families)
+    }
+    /// Remove file-backed font faces; unsupported by default.
+    fn remove_font_files(&self, _paths: Vec<std::path::PathBuf>) -> Result<()> {
+        Ok(())
+    }
     /// Installs a nonblocking sink for unresolved grapheme clusters.
     fn set_missing_glyph_sink(&self, _sink: Option<Arc<dyn MissingGlyphSink>>) {}
     /// Get all available font names.

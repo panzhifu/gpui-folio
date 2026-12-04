@@ -309,6 +309,45 @@ impl TextSystem {
         Ok(())
     }
 
+    /// Add fonts and report the family names each source contributes.
+    pub fn add_fonts_with_families(
+        &self,
+        fonts: Vec<Cow<'static, [u8]>>,
+    ) -> Result<Vec<Vec<String>>> {
+        let families = self.platform_text_system.add_fonts_with_families(fonts)?;
+        self.font_ids_by_font.write().clear();
+        self.missing_glyph_reporter.reset();
+        self.font_generation.fetch_add(1, Ordering::Release);
+        Ok(families)
+    }
+
+    /// Add font files by path, keeping bytes on disk where the backend supports it.
+    pub fn add_font_files(&self, paths: Vec<std::path::PathBuf>) -> Result<Vec<Vec<String>>> {
+        let families = self.platform_text_system.add_font_files(paths)?;
+        self.font_ids_by_font.write().clear();
+        self.missing_glyph_reporter.reset();
+        self.font_generation.fetch_add(1, Ordering::Release);
+        Ok(families)
+    }
+
+    /// Remove every face backed by the given files.
+    pub fn remove_font_files(&self, paths: Vec<std::path::PathBuf>) -> Result<()> {
+        self.platform_text_system.remove_font_files(paths)?;
+        self.font_ids_by_font.write().clear();
+        self.missing_glyph_reporter.reset();
+        self.font_generation.fetch_add(1, Ordering::Release);
+        Ok(())
+    }
+
+    /// Whether the given font can render `ch`.
+    pub fn font_has_glyph(&self, font: &Font, ch: char) -> bool {
+        self.platform_text_system
+            .font_id(font)
+            .ok()
+            .and_then(|font_id| self.platform_text_system.glyph_for_char(font_id, ch))
+            .is_some()
+    }
+
     /// Takes the receiver for missing-glyph reports.
     ///
     /// Only one receiver is available for each text system. Returns `None` when
