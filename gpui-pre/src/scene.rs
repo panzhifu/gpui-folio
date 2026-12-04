@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::Rgba;
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, HitboxId, Hsla,
     NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size, TimedTransformation,
@@ -64,6 +65,18 @@ pub struct Scene {
     pub polychrome_sprites: Vec<PolychromeSprite>,
     pub surfaces: Vec<PaintSurface>,
     pub page_curl_meshes: Vec<crate::PageCurlMeshPrimitive>,
+    /// Current page-capture request (main layer) and its clear color.
+    pub page_capture: Option<Bounds<ScaledPixels>>,
+    pub page_capture_clear_color: Option<Rgba>,
+    /// Back page capture request.
+    pub page_capture_back: Option<Bounds<ScaledPixels>>,
+    pub page_capture_back_clear_color: Option<Rgba>,
+    /// Incoming page capture request.
+    pub page_capture_incoming: Option<Bounds<ScaledPixels>>,
+    pub page_capture_incoming_clear_color: Option<Rgba>,
+    /// Current capture layer (0 = main scene).
+    pub capture_layer: u8,
+    capture_counter: DrawOrder,
     pub native_views: Vec<PaintNativeView>,
     animations: Vec<SpriteAnimation>,
 }
@@ -84,6 +97,14 @@ impl Scene {
         self.polychrome_sprites.clear();
         self.surfaces.clear();
         self.page_curl_meshes.clear();
+        self.page_capture = None;
+        self.page_capture_clear_color = None;
+        self.page_capture_back = None;
+        self.page_capture_back_clear_color = None;
+        self.page_capture_incoming = None;
+        self.page_capture_incoming_clear_color = None;
+        self.capture_layer = 0;
+        self.capture_counter = 0;
         self.native_views.clear();
         self.animations.clear();
     }
