@@ -1549,6 +1549,8 @@ impl WgpuRendererCore {
                     // Surfaces are macOS-only for video playback and are not
                     // implemented by the WGPU renderer.
                     PrimitiveBatch::Surfaces(_surfaces) => {}
+                    // MIGRATION TODO: port page-curl WGPU draw path from gpui-folio 9910dfb.
+                    PrimitiveBatch::PageCurlMeshes(_) => {}
                     // Native views are only composited by the Metal renderer.
                     PrimitiveBatch::NativeViews(_) => {}
                 }
