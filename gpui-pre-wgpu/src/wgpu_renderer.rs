@@ -784,7 +784,7 @@ impl WgpuRendererCore {
             let info = gpui::block_on(shader_module.get_compilation_info());
             for message in info.messages {
                 log::error!(
-                    "gpui_shaders compile: line={:?} col={:?} type={:?}: {}",
+                    "gpui_shaders compile: line={:?} col={:?} type={:?}: {:?}",
                     message.location.as_ref().map(|l| l.line_number),
                     message.location.as_ref().map(|l| l.line_position),
                     message.message_type,
@@ -802,7 +802,7 @@ impl WgpuRendererCore {
                 let info = gpui::block_on(module.get_compilation_info());
                 for message in info.messages {
                     log::error!(
-                        "gpui_subpixel_shaders compile: line={:?} col={:?} type={:?}: {}",
+                        "gpui_subpixel_shaders compile: line={:?} col={:?} type={:?}: {:?}",
                         message.location.as_ref().map(|l| l.line_number),
                         message.location.as_ref().map(|l| l.line_position),
                         message.message_type,
