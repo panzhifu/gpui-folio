@@ -83,6 +83,11 @@ pub struct Scene {
 
 #[expect(missing_docs)]
 impl Scene {
+    /// Switch subsequent paint operations into a capture layer.
+    pub fn set_capture_layer(&mut self, layer: u8) {
+        self.capture_layer = layer;
+    }
+
     pub fn clear(&mut self) {
         self.paint_operations.clear();
         self.primitive_bounds.clear();

@@ -8410,6 +8410,57 @@ impl Window {
         })
         .detach();
     }
+
+    /// Request a page-region capture for later curl sampling.
+    pub fn capture_page_region(&mut self, bounds: Bounds<Pixels>) {
+        self.capture_page_region_with_color(bounds, crate::white().to_rgb());
+    }
+
+    /// Capture the page region with an explicit clear color.
+    pub fn capture_page_region_with_color(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        clear_color: crate::Rgba,
+    ) {
+        let capture = bounds.scale(self.scale_factor());
+        let scene = &mut self.next_frame.scene;
+        scene.page_capture = Some(capture);
+        scene.page_capture_clear_color = Some(clear_color);
+    }
+
+    /// Capture the back page region.
+    pub fn capture_page_region_back_with_color(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        clear_color: crate::Rgba,
+    ) {
+        let capture = bounds.scale(self.scale_factor());
+        let scene = &mut self.next_frame.scene;
+        scene.page_capture_back = Some(capture);
+        scene.page_capture_back_clear_color = Some(clear_color);
+    }
+
+    /// Capture the incoming page region.
+    pub fn capture_page_region_incoming_with_color(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        clear_color: crate::Rgba,
+    ) {
+        let capture = bounds.scale(self.scale_factor());
+        let scene = &mut self.next_frame.scene;
+        scene.page_capture_incoming = Some(capture);
+        scene.page_capture_incoming_clear_color = Some(clear_color);
+    }
+
+    /// Set the capture layer for subsequent primitives in this paint callback.
+    pub fn set_capture_layer(&mut self, layer: u8) {
+        self.next_frame.scene.set_capture_layer(layer);
+    }
+
+    /// Current capture layer (0 = main scene).
+    pub fn capture_layer(&self) -> u8 {
+        self.next_frame.scene.capture_layer
+    }
 }
 
 // #[derive(Clone, Copy, Eq, PartialEq, Hash)]
