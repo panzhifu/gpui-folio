@@ -781,9 +781,8 @@ pub struct Background {
     pub(crate) color_space: ColorSpace,
     pub(crate) solid: Hsla,
     pub(crate) gradient_angle_or_pattern_height: f32,
-    pub(crate) colors: [LinearColorStop; 2],
-    /// Padding for alignment for repr(C) layout.
-    pad: u32,
+    pub(crate) colors: [LinearColorStop; 4],
+    pub(crate) color_count: u32,
 }
 
 impl std::fmt::Debug for Background {
@@ -817,8 +816,8 @@ impl Default for Background {
             solid: Hsla::default(),
             color_space: ColorSpace::default(),
             gradient_angle_or_pattern_height: 0.0,
-            colors: [LinearColorStop::default(), LinearColorStop::default()],
-            pad: 0,
+            colors: [LinearColorStop::default(); 4],
+            color_count: 0,
         }
     }
 }
@@ -862,6 +861,22 @@ pub fn solid_background(color: impl Into<Hsla>) -> Background {
 /// The `angle` is in degrees value in the range 0.0 to 360.0.
 ///
 /// <https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient>
+/// Creates a LinearGradient background with 1..=4 color stops.
+pub fn linear_gradient_stops<const N: usize>(angle: f32, stops: [LinearColorStop; N]) -> Background {
+    assert!((1..=4).contains(&N), "linear gradient supports 1..=4 color stops");
+    let mut colors = [LinearColorStop::default(); 4];
+    for (slot, stop) in colors.iter_mut().zip(stops) {
+        *slot = stop;
+    }
+    Background {
+        tag: BackgroundTag::LinearGradient,
+        gradient_angle_or_pattern_height: angle,
+        colors,
+        color_count: N as u32,
+        ..Default::default()
+    }
+}
+
 pub fn linear_gradient(
     angle: f32,
     from: impl Into<LinearColorStop>,
@@ -870,7 +885,8 @@ pub fn linear_gradient(
     Background {
         tag: BackgroundTag::LinearGradient,
         gradient_angle_or_pattern_height: angle,
-        colors: [from.into(), to.into()],
+        colors: [from.into(), to.into(), LinearColorStop::default(), LinearColorStop::default()],
+        color_count: 2,
         ..Default::default()
     }
 }
@@ -929,10 +945,9 @@ impl Background {
     pub fn opacity(&self, factor: f32) -> Self {
         let mut background = *self;
         background.solid = background.solid.opacity(factor);
-        background.colors = [
-            self.colors[0].opacity(factor),
-            self.colors[1].opacity(factor),
-        ];
+        for (slot, stop) in background.colors.iter_mut().zip(self.colors) {
+            *slot = stop.opacity(factor);
+        }
         background
     }
 

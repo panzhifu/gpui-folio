@@ -393,30 +393,32 @@ fn blend_color(color: vec4<f32>, alpha_factor: f32) -> vec4<f32> {
 
 
 struct PreparedBackground {
-    color0: vec4<f32>,
-    color1: vec4<f32>,
+    colors: array<vec4<f32>, 4>,
+    color_count: u32,
     tag: u32,
 }
 
 fn prepare_background(background: Background) -> PreparedBackground {
     var result: PreparedBackground;
     result.tag = background.tag;
-    result.color1 = vec4<f32>(0.0);
+    result.color_count = select(background.color_count, 1u, background.tag != 1u);
 
-    if (background.tag == 1u) {
-        // `hsla_to_rgba` returns linear sRGB. Converting the endpoints to the
-        // interpolation space once avoids converting at every stop evaluation.
-        result.color0 = hsla_to_rgba(background.colors[0].color);
-        result.color1 = hsla_to_rgba(background.colors[1].color);
-        if (background.color_space == 0u) {
-            result.color0 = linear_to_srgba(result.color0);
-            result.color1 = linear_to_srgba(result.color1);
-        } else if (background.color_space == 1u) {
-            result.color0 = linear_srgb_to_oklab(result.color0);
-            result.color1 = linear_srgb_to_oklab(result.color1);
+    // `hsla_to_rgba` returns linear sRGB. Converting every stop once avoids
+    // converting at each stop evaluation.
+    let count = min(result.color_count, 4u);
+    for (var i = 0u; i < count; i = i + 1u) {
+        var converted = hsla_to_rgba(background.colors[i].color);
+        if (background.tag == 1u) {
+            if (background.color_space == 0u) {
+                converted = linear_to_srgba(converted);
+            } else if (background.color_space == 1u) {
+                converted = linear_srgb_to_oklab(converted);
+            }
         }
-    } else {
-        result.color0 = hsla_to_rgba(background.solid);
+        result.colors[i] = converted;
+    }
+    if (background.tag != 1u) {
+        result.colors[0] = hsla_to_rgba(background.solid);
     }
 
     return result;
@@ -435,7 +437,7 @@ fn dither_offset(position: vec2<f32>) -> f32 {
 
 fn background_color(prepared: PreparedBackground, background: Background, bounds: Bounds,
     position: vec2<f32>) -> vec4<f32> {
-    var color = prepared.color0;
+    var color = prepared.colors[0];
     if (prepared.tag == 0u) {
         return color;
     }
@@ -456,10 +458,13 @@ fn background_color(prepared: PreparedBackground, background: Background, bounds
 
             let extent = select(bounds.size.y, bounds.size.x, abs(direction.x) > abs(direction.y));
             let direction_length = length(direction);
-            let span = background.colors[1].percentage - background.colors[0].percentage;
+            let count = min(background.color_count, 4u);
+            let first_pct = background.colors[0].percentage;
+            let last_pct = background.colors[count - 1u].percentage;
+            let span = last_pct - first_pct;
             // The half-extent term is exactly half of `extent`, so the
             // position-independent part reduces to this.
-            let offset = 0.5 - background.colors[0].percentage;
+            let offset = 0.5 - first_pct;
 
             // t = dot(position - center, gradient.xy) + gradient.z
             var gradient = vec3<f32>(0.0);
@@ -473,7 +478,23 @@ fn background_color(prepared: PreparedBackground, background: Background, bounds
             }
             let center = bounds.origin + bounds.size * 0.5;
             let t = saturate(dot(position - center, gradient.xy) + gradient.z);
-            color = mix(prepared.color0, prepared.color1, t);
+            // 按色标位置分段插值；t 已归一化到 [first_pct, last_pct] 区间。
+            if (count <= 1u || span == 0.0) {
+                color = prepared.colors[0];
+            } else {
+                let pct = first_pct + t * span;
+                color = prepared.colors[count - 1u];
+                for (var i = 0u; i + 1u < count; i = i + 1u) {
+                    let p0 = background.colors[i].percentage;
+                    let p1 = background.colors[i + 1u].percentage;
+                    if (pct >= p0 && pct <= p1) {
+                        let seg = p1 - p0;
+                        let local = select(0.0, (pct - p0) / seg, seg != 0.0);
+                        color = mix(prepared.colors[i], prepared.colors[i + 1u], local);
+                        break;
+                    }
+                }
+            }
             if (background.color_space == 1u) {
                 color = oklab_to_linear_srgb(color);
             } else {
@@ -590,6 +611,9 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     let background = prepare_background(quad.background);
     out.background_color0 = background.color0;
     out.background_color1 = background.color1;
+    out.background_color2 = background.color2;
+    out.background_color3 = background.color3;
+    out.background_color_count = background.color_count;
     out.background_tag = background.tag;
     return out;
 }
@@ -1168,6 +1192,9 @@ struct PathTileVarying {
     // Inter-stage values can't be structs, so `PreparedBackground` is flattened.
     @location(1) @interpolate(flat) background_color0: vec4<f32>,
     @location(2) @interpolate(flat) background_color1: vec4<f32>,
+    @location(4) @interpolate(flat) background_color2: vec4<f32>,
+    @location(5) @interpolate(flat) background_color3: vec4<f32>,
+    @location(6) @interpolate(flat) background_color_count: u32,
     @location(3) @interpolate(flat) background_tag: u32,
     @location(4) @interpolate(flat) curve_box: vec4<f32>,
 }
@@ -1193,6 +1220,9 @@ fn vs_path_tile(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) 
     let background = prepare_background(paint.color);
     out.background_color0 = background.color0;
     out.background_color1 = background.color1;
+    out.background_color2 = background.color2;
+    out.background_color3 = background.color3;
+    out.background_color_count = background.color_count;
     out.background_tag = background.tag;
     return out;
 }
