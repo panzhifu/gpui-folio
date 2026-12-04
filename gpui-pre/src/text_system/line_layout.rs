@@ -49,6 +49,12 @@ pub struct ShapedGlyphs {
     order: GlyphIndexOrder,
 }
 impl ShapedGlyphs {
+    /// Compatibility helper used by gpui-kit 0.12 tests.
+    pub fn split_off(&mut self, at: usize) -> Self {
+        let glyphs = self.glyphs.split_off(at);
+        Self { glyphs, order: self.order }
+    }
+
     /// Number of glyphs this layout can hold without reallocating.
     pub fn capacity(&self) -> usize {
         self.glyphs.capacity()
