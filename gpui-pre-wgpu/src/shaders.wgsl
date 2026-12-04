@@ -147,8 +147,9 @@ struct Background {
     color_space: u32,
     solid: Hsla,
     gradient_angle_or_pattern_height: f32,
-    colors: array<LinearColorStop, 2>,
-    pad: u32,
+    colors: array<LinearColorStop, 4>,
+    color_count: u32,
+    pad: array<u32, 2>,
 }
 
 struct AtlasTextureId {
@@ -587,7 +588,10 @@ struct QuadVarying {
     // Inter-stage values can't be structs, so `PreparedBackground` is flattened.
     @location(2) @interpolate(flat) background_color0: vec4<f32>,
     @location(3) @interpolate(flat) background_color1: vec4<f32>,
-    @location(4) @interpolate(flat) background_tag: u32,
+    @location(4) @interpolate(flat) background_color2: vec4<f32>,
+    @location(5) @interpolate(flat) background_color3: vec4<f32>,
+    @location(6) @interpolate(flat) background_color_count: u32,
+    @location(7) @interpolate(flat) background_tag: u32,
 }
 
 @vertex
@@ -609,10 +613,10 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     let simple = !is_shaped(quad) && quad.background.tag == 0u;
     out.quad_id = instance_id | select(0u, SIMPLE_PRIMITIVE_FLAG, simple);
     let background = prepare_background(quad.background);
-    out.background_color0 = background.color0;
-    out.background_color1 = background.color1;
-    out.background_color2 = background.color2;
-    out.background_color3 = background.color3;
+    out.background_color0 = background.colors[0];
+    out.background_color1 = background.colors[1];
+    out.background_color2 = background.colors[2];
+    out.background_color3 = background.colors[3];
     out.background_color_count = background.color_count;
     out.background_tag = background.tag;
     return out;
@@ -625,8 +629,10 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     }
 
     let quad = load_quad(input.quad_id);
-    let prepared = PreparedBackground(input.background_color0, input.background_color1,
-        input.background_tag);
+    let prepared = PreparedBackground(array<vec4<f32>, 4>(
+        input.background_color0, input.background_color1,
+        input.background_color2, input.background_color3),
+        input.background_color_count, input.background_tag);
     let background = background_color(prepared, quad.background, quad.bounds, input.position.xy);
     let unrounded = !has_rounded_corners(quad.corner_radii);
 
@@ -1192,11 +1198,11 @@ struct PathTileVarying {
     // Inter-stage values can't be structs, so `PreparedBackground` is flattened.
     @location(1) @interpolate(flat) background_color0: vec4<f32>,
     @location(2) @interpolate(flat) background_color1: vec4<f32>,
-    @location(4) @interpolate(flat) background_color2: vec4<f32>,
-    @location(5) @interpolate(flat) background_color3: vec4<f32>,
-    @location(6) @interpolate(flat) background_color_count: u32,
-    @location(3) @interpolate(flat) background_tag: u32,
-    @location(4) @interpolate(flat) curve_box: vec4<f32>,
+    @location(3) @interpolate(flat) background_color2: vec4<f32>,
+    @location(4) @interpolate(flat) background_color3: vec4<f32>,
+    @location(5) @interpolate(flat) background_color_count: u32,
+    @location(6) @interpolate(flat) background_tag: u32,
+    @location(7) @interpolate(flat) curve_box: vec4<f32>,
 }
 
 @vertex
@@ -1218,10 +1224,10 @@ fn vs_path_tile(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) 
     out.tile_id = instance_id;
     out.curve_box = vec4<f32>(tile.curves_top_left, tile.curves_bottom_right);
     let background = prepare_background(paint.color);
-    out.background_color0 = background.color0;
-    out.background_color1 = background.color1;
-    out.background_color2 = background.color2;
-    out.background_color3 = background.color3;
+    out.background_color0 = background.colors[0];
+    out.background_color1 = background.colors[1];
+    out.background_color2 = background.colors[2];
+    out.background_color3 = background.colors[3];
     out.background_color_count = background.color_count;
     out.background_tag = background.tag;
     return out;
@@ -1328,8 +1334,10 @@ fn fs_path_tile(input: PathTileVarying) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
 
-    let prepared = PreparedBackground(input.background_color0, input.background_color1,
-        input.background_tag);
+    let prepared = PreparedBackground(array<vec4<f32>, 4>(
+        input.background_color0, input.background_color1,
+        input.background_color2, input.background_color3),
+        input.background_color_count, input.background_tag);
     let color = background_color(prepared, paint.color, paint.bounds, input.position.xy);
     return blend_color(color, coverage);
 }
