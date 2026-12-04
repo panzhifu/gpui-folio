@@ -2106,7 +2106,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpui"
+name = "gpui-pre"
 version = "0.2.2"
 dependencies = [
  "accesskit",
@@ -2129,8 +2129,8 @@ dependencies = [
  "futures",
  "futures-concurrency",
  "getrandom 0.3.4",
+ "gpui-pre-platform",
  "gpui_macros",
- "gpui_platform",
  "gpui_shared_string",
  "gpui_util",
  "gpui_web",
@@ -2192,7 +2192,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gpui_apple"
+name = "gpui-pre-apple"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2206,7 +2206,7 @@ dependencies = [
  "dispatch2",
  "etagere",
  "futures",
- "gpui",
+ "gpui-pre",
  "gpui_util",
  "image",
  "libc",
@@ -2229,15 +2229,89 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpui-pre-platform"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bench_metrics",
+ "console_error_panic_hook",
+ "criterion",
+ "gpui-pre",
+ "gpui-pre-wgpu",
+ "gpui-pre-windows",
+ "gpui_ios",
+ "gpui_linux",
+ "gpui_macos",
+ "gpui_web",
+]
+
+[[package]]
+name = "gpui-pre-wgpu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "cosmic-text",
+ "criterion",
+ "etagere",
+ "gpui-pre",
+ "gpui_util",
+ "image",
+ "itertools 0.14.0",
+ "js-sys",
+ "log",
+ "naga 30.0.0",
+ "parking_lot",
+ "profiling",
+ "raw-window-handle",
+ "smallvec",
+ "swash",
+ "ttf-parser",
+ "unicode-bidi",
+ "unicode-segmentation",
+ "web-sys",
+ "wgpu",
+ "zed-font-kit",
+]
+
+[[package]]
+name = "gpui-pre-windows"
+version = "0.1.0"
+dependencies = [
+ "accesskit",
+ "accesskit_windows",
+ "anyhow",
+ "dunce",
+ "etagere",
+ "futures",
+ "gpui-pre",
+ "gpui_util",
+ "image",
+ "itertools 0.14.0",
+ "log",
+ "parking_lot",
+ "rand 0.9.5",
+ "raw-window-handle",
+ "scheduler",
+ "smallvec",
+ "uuid",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "windows-numerics 0.3.1",
+ "windows-registry",
+ "zed-scap",
+]
+
+[[package]]
 name = "gpui_ios"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
  "futures",
- "gpui",
- "gpui_apple",
- "gpui_platform",
+ "gpui-pre",
+ "gpui-pre-apple",
+ "gpui-pre-platform",
  "log",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -2264,9 +2338,9 @@ dependencies = [
  "calloop-wayland-source",
  "filedescriptor",
  "futures",
- "gpui",
+ "gpui-pre",
+ "gpui-pre-wgpu",
  "gpui_util",
- "gpui_wgpu",
  "http_client",
  "libc",
  "log",
@@ -2307,8 +2381,8 @@ dependencies = [
  "dispatch2",
  "foreign-types",
  "futures",
- "gpui",
- "gpui_apple",
+ "gpui-pre",
+ "gpui-pre-apple",
  "gpui_util",
  "image",
  "itertools 0.14.0",
@@ -2336,28 +2410,11 @@ dependencies = [
 name = "gpui_macros"
 version = "0.1.0"
 dependencies = [
- "gpui",
+ "gpui-pre",
  "heck 0.5.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "gpui_platform"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bench_metrics",
- "console_error_panic_hook",
- "criterion",
- "gpui",
- "gpui_ios",
- "gpui_linux",
- "gpui_macos",
- "gpui_web",
- "gpui_wgpu",
- "gpui_windows",
 ]
 
 [[package]]
@@ -2387,9 +2444,9 @@ dependencies = [
  "async-channel",
  "console_error_panic_hook",
  "futures",
- "gpui",
+ "gpui-pre",
+ "gpui-pre-wgpu",
  "gpui_util",
- "gpui_wgpu",
  "http_client",
  "js-sys",
  "log",
@@ -2406,63 +2463,6 @@ dependencies = [
  "wasm_thread",
  "web-sys",
  "web-time",
-]
-
-[[package]]
-name = "gpui_wgpu"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bytemuck",
- "cosmic-text",
- "criterion",
- "etagere",
- "gpui",
- "gpui_util",
- "image",
- "itertools 0.14.0",
- "js-sys",
- "log",
- "naga 30.0.0",
- "parking_lot",
- "profiling",
- "raw-window-handle",
- "smallvec",
- "swash",
- "ttf-parser",
- "unicode-bidi",
- "unicode-segmentation",
- "web-sys",
- "wgpu",
- "zed-font-kit",
-]
-
-[[package]]
-name = "gpui_windows"
-version = "0.1.0"
-dependencies = [
- "accesskit",
- "accesskit_windows",
- "anyhow",
- "dunce",
- "etagere",
- "futures",
- "gpui",
- "gpui_util",
- "image",
- "itertools 0.14.0",
- "log",
- "parking_lot",
- "rand 0.9.5",
- "raw-window-handle",
- "scheduler",
- "smallvec",
- "uuid",
- "windows 0.62.2",
- "windows-core 0.62.2",
- "windows-numerics 0.3.1",
- "windows-registry",
- "zed-scap",
 ]
 
 [[package]]

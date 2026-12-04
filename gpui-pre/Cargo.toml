@@ -1,5 +1,5 @@
 [package]
-name = "gpui"
+name = "gpui-pre"
 version = "0.2.2"
 edition.workspace = true
 description = "Zed's GPU-accelerated UI framework"
@@ -55,6 +55,7 @@ hot-reload = [
 ]
 
 [lib]
+name = "gpui"
 path = "src/gpui.rs"
 
 [dependencies]

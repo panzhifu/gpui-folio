@@ -739,15 +739,15 @@ zstd = { version = "0.13", default-features = false, features = ["legacy", "arra
 gpui_macros = { path = "gpui_macros" }
 gpui_shared_string = { path = "gpui_shared_string" }
 gpui_util = { path = "gpui_util" }
-gpui_platform = { path = "gpui_platform" }
+gpui_platform = { package = "gpui-pre-platform", path = "gpui_platform" }
 gpui_linux = { path = "gpui_linux" }
 gpui_macos = { path = "gpui_macos" }
 gpui_ios = { path = "gpui_ios" }
 gpui_web = { path = "gpui_web" }
-gpui_wgpu = { path = "gpui-pre-wgpu" }
-gpui = { path = "gpui-pre", package = "gpui" }
-gpui_apple = { path = "gpui_apple" }
-gpui_windows = { path = "gpui_windows" }
+gpui_wgpu = { package = "gpui-pre-wgpu", path = "gpui-pre-wgpu" }
+gpui = { package = "gpui-pre", path = "gpui-pre" }
+gpui_apple = { package = "gpui-pre-apple", path = "gpui_apple" }
+gpui_windows = { package = "gpui-pre-windows", path = "gpui_windows" }
 text = { path = "text" }
 windows = { version = "0.62", features = ["Win32_System_Threading", "Win32_UI_Shell", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_Com"] }
 
