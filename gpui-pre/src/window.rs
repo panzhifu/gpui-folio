@@ -5593,7 +5593,7 @@ impl Window {
         font_size: Pixels,
         color: Hsla,
     ) -> Result<()> {
-        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, None)
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, TextRenderingMode::PlatformDefault, None, None)
     }
 
     /// Paint one shaped glyph with an explicit text-rendering mode.
@@ -5604,11 +5604,9 @@ impl Window {
         glyph_id: GlyphId,
         font_size: Pixels,
         color: Hsla,
-        _mode: TextRenderingMode,
+        mode: TextRenderingMode,
     ) -> Result<()> {
-        // MIGRATION: platform-wide mode is still applied by the text system; per-glyph mode
-        // will be threaded into the sprite once the scene primitive carries it.
-        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, None)
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, None, None)
     }
 
     /// Paint one shaped glyph rotated around its bounds center.
@@ -5620,11 +5618,9 @@ impl Window {
         font_size: Pixels,
         color: Hsla,
         mode: TextRenderingMode,
-        _angle: Radians,
+        angle: Radians,
     ) -> Result<()> {
-        // MIGRATION: rotation is accepted so callers compile; scene transform will be added
-        // together with the per-glyph mode primitive.
-        self.paint_glyph_with_mode(origin, font_id, glyph_id, font_size, color, mode)
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, Some(angle), None)
     }
 
     /// Paint one shaped glyph with a continuous wdth axis override.
@@ -5638,7 +5634,7 @@ impl Window {
         mode: TextRenderingMode,
         width: f32,
     ) -> Result<()> {
-        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, Some(width.to_bits()))
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, None, Some(width.to_bits()))
     }
 
     /// Rotate and apply a continuous wdth axis override in one call.
@@ -5654,7 +5650,7 @@ impl Window {
         width: f32,
     ) -> Result<()> {
         let _ = (mode, angle);
-        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, None, Some(width.to_bits()))
+        self.paint_glyph_inner(origin, font_id, glyph_id, font_size, color, mode, None, Some(width.to_bits()))
     }
 
     fn paint_glyph_inner(
@@ -5664,7 +5660,8 @@ impl Window {
         glyph_id: GlyphId,
         font_size: Pixels,
         color: Hsla,
-        _rotation: Option<Radians>,
+        mode: TextRenderingMode,
+        rotation: Option<Radians>,
         width: Option<u32>,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
@@ -5684,7 +5681,7 @@ impl Window {
             (quantized_origin.y.fract() * SUBPIXEL_VARIANTS_Y as f32) as u8,
         );
         let integer_origin = quantized_origin.map(|c| ScaledPixels(c.trunc()));
-        let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size);
+        let subpixel_rendering = self.should_use_subpixel_rendering_with_mode(font_id, font_size, mode);
         let dilation = self.text_system().glyph_dilation_for_color(color);
         let params = RenderGlyphParams {
             width,
@@ -5712,6 +5709,19 @@ impl Window {
                 size: tile.bounds.size.map(Into::into),
             };
             let content_mask = self.snapped_content_mask();
+            let transformation = match rotation {
+                Some(angle) => {
+                    let center = Point::new(
+                        bounds.origin.x + bounds.size.width * 0.5,
+                        bounds.origin.y + bounds.size.height * 0.5,
+                    );
+                    TransformationMatrix::unit()
+                        .translate(center)
+                        .rotate(angle)
+                        .translate(Point::new(-center.x, -center.y))
+                }
+                None => TransformationMatrix::unit(),
+            };
 
             if subpixel_rendering {
                 self.next_frame.scene.insert_primitive(SubpixelSprite {
@@ -5721,7 +5731,7 @@ impl Window {
                     content_mask,
                     color: color.opacity(element_opacity),
                     tile,
-                    transformation: TransformationMatrix::unit(),
+                    transformation,
                 });
             } else {
                 self.next_frame.scene.insert_primitive(MonochromeSprite {
@@ -5731,11 +5741,33 @@ impl Window {
                     content_mask,
                     color: color.opacity(element_opacity),
                     tile,
-                    transformation: TransformationMatrix::unit(),
+                    transformation,
                 });
             }
         }
         Ok(())
+    }
+
+    fn should_use_subpixel_rendering_with_mode(
+        &self,
+        font_id: FontId,
+        font_size: Pixels,
+        mode: TextRenderingMode,
+    ) -> bool {
+        // zed 0.2.2 has no Aliased mode; grayscale and subpixel are the two AA modes.
+        if self.platform_window.background_appearance() != WindowBackgroundAppearance::Opaque {
+            return false;
+        }
+        if !self.platform_window.is_subpixel_rendering_supported() {
+            return false;
+        }
+        let mode = match mode {
+            TextRenderingMode::PlatformDefault => self
+                .text_system()
+                .recommended_rendering_mode(font_id, font_size),
+            mode => mode,
+        };
+        mode == TextRenderingMode::Subpixel
     }
 
     fn should_use_subpixel_rendering(&self, font_id: FontId, font_size: Pixels) -> bool {
