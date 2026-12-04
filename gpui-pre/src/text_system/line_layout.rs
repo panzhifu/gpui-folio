@@ -48,6 +48,13 @@ pub struct ShapedGlyphs {
     glyphs: Vec<ShapedGlyph>,
     order: GlyphIndexOrder,
 }
+impl ShapedGlyphs {
+    /// Number of glyphs this layout can hold without reallocating.
+    pub fn capacity(&self) -> usize {
+        self.glyphs.capacity()
+    }
+}
+
 
 /// Order of source byte indices when visiting glyphs in paint order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

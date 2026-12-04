@@ -137,6 +137,8 @@ pub struct TouchEvent {
 }
 
 impl Sealed for TouchEvent {}
+impl MouseEvent for TouchEvent {}
+
 impl InputEvent for TouchEvent {
     fn to_platform_input(self) -> PlatformInput {
         PlatformInput::Touch(self)
