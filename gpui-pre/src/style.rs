@@ -547,6 +547,7 @@ impl TextStyle {
             fallbacks: self.font_fallbacks.clone(),
             weight: self.font_weight,
             style: self.font_style,
+            width: None,
         }
     }
 
@@ -565,6 +566,7 @@ impl TextStyle {
                 fallbacks: self.font_fallbacks.clone(),
                 weight: self.font_weight,
                 style: self.font_style,
+                width: None,
             },
             color: self.color,
             background_color: self.background_color,

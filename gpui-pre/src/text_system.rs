@@ -1124,6 +1124,8 @@ pub struct RenderGlyphParams {
     pub font_id: FontId,
     pub glyph_id: GlyphId,
     pub font_size: Pixels,
+    /// Continuous wdth axis value (f32 bits) used for rasterization.
+    pub width: Option<u32>,
     pub subpixel_variant: Point<u8>,
     pub scale_factor: f32,
     pub is_emoji: bool,
@@ -1138,6 +1140,7 @@ impl Hash for RenderGlyphParams {
         self.font_id.0.hash(state);
         self.glyph_id.0.hash(state);
         self.font_size.hash(state);
+        self.width.hash(state);
         self.subpixel_variant.hash(state);
         canonical_float_bits(self.scale_factor).hash(state);
         self.is_emoji.hash(state);
@@ -1165,6 +1168,8 @@ pub struct Font {
 
     /// The font style.
     pub style: FontStyle,
+    /// Continuous wdth axis value (f32 bits); 100 = normal.
+    pub width: Option<u32>,
 }
 
 impl Default for Font {
@@ -1180,11 +1185,23 @@ pub fn font(family: impl Into<SharedString>) -> Font {
         features: FontFeatures::default(),
         weight: FontWeight::default(),
         style: FontStyle::default(),
+        width: None,
         fallbacks: None,
     }
 }
 
 impl Font {
+    /// Set the continuous `wdth` axis value (user space, 100 = normal).
+    pub fn with_width(mut self, value: f32) -> Self {
+        self.width = Some(value.to_bits());
+        self
+    }
+
+    /// Read back the `wdth` axis value set by [`Self::with_width`].
+    pub fn width_value(&self) -> Option<f32> {
+        self.width.map(f32::from_bits)
+    }
+
     /// Set this Font to be bold
     pub fn bold(mut self) -> Self {
         self.weight = FontWeight::BOLD;
