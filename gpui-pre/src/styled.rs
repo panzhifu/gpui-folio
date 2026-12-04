@@ -725,6 +725,7 @@ pub trait Styled: Sized {
             weight,
             style,
             width: _,
+            stretch: _,
         } = font;
 
         let text_style = self.text_style();

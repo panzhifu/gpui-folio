@@ -1150,6 +1150,24 @@ impl Hash for RenderGlyphParams {
 }
 
 /// The configuration details for identifying a specific font.
+/// Font stretch compatibility for gpui-kit's `wdth-font-field` branch.
+///
+/// Continuous wdth values are carried by `Font::width`; this static enum exists so downstream
+/// code that constructs `Font { stretch: .. }` keeps compiling on the 0.2.2 line.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub enum FontStretch {
+    UltraCondensed,
+    ExtraCondensed,
+    Condensed,
+    SemiCondensed,
+    #[default]
+    Normal,
+    SemiExpanded,
+    Expanded,
+    ExtraExpanded,
+    UltraExpanded,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Font {
     /// The font family name.
@@ -1170,6 +1188,8 @@ pub struct Font {
     pub style: FontStyle,
     /// Continuous wdth axis value (f32 bits); 100 = normal.
     pub width: Option<u32>,
+    /// Static stretch compatibility field.
+    pub stretch: FontStretch,
 }
 
 impl Default for Font {
@@ -1186,6 +1206,7 @@ pub fn font(family: impl Into<SharedString>) -> Font {
         weight: FontWeight::default(),
         style: FontStyle::default(),
         width: None,
+        stretch: FontStretch::default(),
         fallbacks: None,
     }
 }
