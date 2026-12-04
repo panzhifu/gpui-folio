@@ -780,12 +780,37 @@ impl WgpuRendererCore {
             label: Some("gpui_shaders"),
             source: wgpu::ShaderSource::Wgsl(shader_source.into()),
         });
+        {
+            let info = gpui::block_on(shader_module.get_compilation_info());
+            for message in info.messages {
+                log::error!(
+                    "gpui_shaders compile: line={:?} col={:?} type={:?}: {}",
+                    message.location.as_ref().map(|l| l.line_number),
+                    message.location.as_ref().map(|l| l.line_position),
+                    message.message_type,
+                    message.message
+                );
+            }
+        }
 
         let subpixel_shader_module = if dual_source_blending {
-            Some(device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("gpui_subpixel_shaders"),
                 source: wgpu::ShaderSource::Wgsl(subpixel_shader_source.into()),
-            }))
+            });
+            {
+                let info = gpui::block_on(module.get_compilation_info());
+                for message in info.messages {
+                    log::error!(
+                        "gpui_subpixel_shaders compile: line={:?} col={:?} type={:?}: {}",
+                        message.location.as_ref().map(|l| l.line_number),
+                        message.location.as_ref().map(|l| l.line_position),
+                        message.message_type,
+                        message.message
+                    );
+                }
+            }
+            Some(module)
         } else {
             None
         };
