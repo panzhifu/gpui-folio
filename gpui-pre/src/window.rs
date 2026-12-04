@@ -6865,6 +6865,10 @@ impl Window {
             event.predicted_position = None;
         }
         let recognized_gestures = self.touch_gestures.handle_event(&event);
+        // gpui-folio 0.3.14 compatibility: give the raw touch to element listeners before
+        // recognized gestures collapse it into a single-axis scroll.
+        cx.propagate_event = true;
+        self.dispatch_mouse_event(&event, cx);
         if event.phase == crate::TouchPhase::Started
             && let Some(touch_drag) = self.touch_gestures.offer_touch_drag(event.id)
         {
